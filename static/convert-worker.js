@@ -1,8 +1,9 @@
+import {loadWasm} from './wasm.js';
 // Conversión STL -> STEP en un Worker: reconoce superficies analíticas (planos,
 // cilindros, conos, esferas, toros, superficies extruidas y superficies libres B-spline), escribe el STEP y lo valida
 // con Open CASCADE. Recibe el STL tal cual (binario o ASCII) o las posiciones ya leídas.
 import initOpenCascade from './vendor/replicad_single.js';
-import { convertValidated } from './core/convert.js';
+import { engineFor } from './engine.js';
 import { parseSTL } from './core/mesh.js';
 
 export const MAX_TRIANGLES = 1000000;
@@ -39,18 +40,6 @@ async function parallel(a,b){
   }catch{return simple()}finally{worker?.terminate()}
 }
 
-async function loadWasm(){
-  const url=new URL('./vendor/replicad_single.wasm.gz',import.meta.url);
-  const response=await fetch(url);
-  if(!response.ok)throw Error('No se pudo leer el motor CAD local.');
-  let bytes=new Uint8Array(await response.arrayBuffer());
-  if(bytes[0]===31&&bytes[1]===139){
-    const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-    bytes=new Uint8Array(await new Response(stream).arrayBuffer());
-  }
-  return WebAssembly.compile(bytes);
-}
-
 // Avance aproximado de cada fase, para la barra de progreso.
 function percentOf(status) {
   const round = /intento (\d+)/.exec(status);
@@ -68,11 +57,11 @@ self.onmessage = async ({ data }) => {
     if (!positions.length || positions.length % 9 || positions.length > MAX_TRIANGLES * 9) throw new Error(`STL vacío o superior a ${MAX_TRIANGLES.toLocaleString('es-ES')} triángulos.`);
     post('Cargando el motor CAD (7 MB comprimidos)…');
     // El WebAssembly se compila una vez; cada motor nuevo reutiliza el módulo compilado.
-    const wasm = await loadWasm();
+    const [wasm,selected] = await Promise.all([data.wasm || loadWasm(),engineFor(positions.length/9,data.experimental===true)]);
     const engine = () => initOpenCascade({ instantiateWasm: (imports, done) => { WebAssembly.instantiate(wasm, imports).then(i => done(i, wasm)); return {}; }, print: () => {}, printErr: () => {} });
-    const result = await convertValidated(positions, engine, { scale, name: data.name || 'pieza', onStatus: post, parallel });
+    const result = await selected.convert(positions, engine, { scale, name: data.name || 'pieza', onStatus: post, parallel });
     const bytes = new TextEncoder().encode(result.step);
-    self.postMessage({ result: bytes.buffer, summary: summary(result.report), report: result.report }, [bytes.buffer]);
+    self.postMessage({ result: bytes.buffer, summary: selected.name+" · "+summary(result.report), report: result.report }, [bytes.buffer]);
   } catch (error) {
     self.postMessage({ error: typeof error === 'number' ? 'El motor CAD rechazó esta geometría.' : error.message || String(error) });
   }

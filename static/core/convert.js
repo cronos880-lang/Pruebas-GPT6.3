@@ -201,11 +201,11 @@ export async function convertValidated(positions, engine, options = {}) {
     await evaluate({trace:null,dump:null},.002,1);
   if(best?.report.freeform&&mesh.nt<=50000)
     await evaluate({trace:null,dump:null,optionsKeepMixed:true},.002,1);
-  // Aislar el defecto antes de considerar un facetado global. Las reparaciones
-  // cambian la numeración, por lo que solo se usan índices de mallas intactas.
-  if(best?.report.deviation.max>.05&&raw===mesh&&best.affected.size)
-    await evaluate({exactTriangles:best.affected,trace:null,dump:null},1e-9,1);
-  if((!best||best.report.deviation.max>.1)&&mesh.nt<=50000&&!mesh.repairs?.filled)
+  // La distancia contra la teselación incluye el error de cuerda del STL.
+  // El facetado idéntico siempre gana una comparación de distancia pura, aunque
+  // destruya todas las superficies CAD. Una medida alta genera un aviso y no
+  // autoriza otra reconstrucción. Solo rescatar si no hay ningún sólido válido.
+  if(!best && mesh.nt<=50000 && !mesh.repairs?.filled)
     await evaluate({exactTriangles:'all',trace:null,dump:null,maxRounds:1},1e-9,1);
   if(!best)throw lastError||Error('Sin candidato verificable.');
 

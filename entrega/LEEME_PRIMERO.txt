@@ -1,24 +1,23 @@
-VISOR STL A STEP · G5 BETA 1
+VISOR STL A STEP · G5 BETA 2
 
-Extrae todo el ZIP en una carpeta nueva. En Windows abre Iniciar_Conversor.bat.
-Se abrirá el navegador. Mantén abierta la consola mientras uses el programa.
-Para salir cierra la pestaña y la consola. No se instala ningún programa.
-En Linux y macOS ejecuta sh iniciar_conversor.sh con Python 3 disponible.
+Extrae el ZIP en una carpeta nueva. En Windows abre Iniciar_Conversor.bat.
+Mantén la consola abierta mientras usas el programa. Para salir cierra
+la pestaña y la consola. No se instala nada y la conversión es local.
 
-1. Abre o arrastra un STL expresado en milímetros.
+1. Abre o arrastra el STL en milímetros.
 2. Pulsa Convertir. Revisa el resumen de la barra inferior.
-3. Pulsa Exportar STEP y elige el nombre del archivo.
-4. Abre el resultado en tu CAD y comprueba los ajustes importantes.
+3. Pulsa Exportar STEP y elige un nombre distinto al de tu STEP anterior.
 
-Usa Edge, Chrome o Firefox modernos con WebGL, WebAssembly y descompresión gzip.
-No abras index.html mediante doble clic. Hace falta el servidor local incluido.
-Todo el proceso se ejecuta en tu ordenador. No se envían modelos a terceros.
+Hasta 400.000 triángulos se utiliza directamente el motor original C17.
+El resultado no pasa por la conversión adicional de la Beta 1.
+Las piezas mayores usan el motor G5 experimental, hasta 1.000.000
+de triángulos y 100 MB. El resumen indica qué motor ha trabajado.
 
-Un aviso de diferencia indica cuánto difieren las muestras de los dos modelos.
-Si se infiere un tubo circular, el contorno entre vértices puede variar respecto
-al polígono del STL. Comprueba los diámetros y la intención de diseño. Un hueco
-cerrado por reparación y los cuerpos que podrían solaparse también se avisan.
+Para comparar voluntariamente con el motor experimental, añade ?motor=g5
+al final de la dirección local en otra pestaña. Para volver a C17 abre
+la dirección inicial. Comprueba los encajes importantes en tu CAD.
+Las dos rutas pueden devolver zonas facetadas. Ninguna reconstruye el
+historial paramétrico nativo de Onshape.
 
-Las operaciones inferidas se guardan en un comentario de los STEP reconstruidos
-por operaciones. Onshape importará un sólido, sin el historial nativo del diseño.
-Esta beta no se ha certificado para fabricación. Conserva siempre tu STL original.
+En Linux o macOS ejecuta sh iniciar_conversor.sh con Python 3 disponible.
+Usa un navegador moderno con WebGL, WebAssembly y descompresión gzip.

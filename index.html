@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Visor STL a STEP · G5 Beta 1</title>
+  <title>Visor STL a STEP · G5 Beta 2</title>
   <style>
     :root { color-scheme: dark; --bg:#0e121b; --surface:#171d28; --edge:#2c3544; --text:#e9eef7; --muted:#8e9caf; --blue:#458fff; }
     * { box-sizing:border-box; }
@@ -71,7 +71,7 @@
       <div class="brand-icon" aria-hidden="true">
         <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 7 9 5v10l-9-5V7Zm18 0-9 5v10l9-5V7Z"/></svg>
       </div>
-      <div><div class="brand-name" title="Visor STL a STEP · G5 Beta 1">Visor STL a STEP · G5 Beta 1</div><div class="brand-subtitle">Visualización y conversión CAD</div></div>
+      <div><div class="brand-name" title="Visor STL a STEP · G5 Beta 2">Visor STL a STEP · G5 Beta 2</div><div class="brand-subtitle">Visualización y conversión CAD</div></div>
     </div>
     <div class="buttons">
       <button id="newBtn" title="Limpiar el visor (Ctrl+N)">
@@ -105,6 +105,13 @@
 'use strict';
 (function () {
   let currentFile = null;
+  let importId = 0;
+  let compiledKernel;
+  const experimental = new URLSearchParams(location.search).get('motor')==='g5';
+  function preloadKernel(){
+    if(!compiledKernel)compiledKernel=import('./static/wasm.js').then(m=>m.loadWasm()).catch(()=>{compiledKernel=null;return null});
+    return compiledKernel;
+  }
   let stepBlob = null;
   let activeOp = null;
   let pendingStop = Promise.resolve();
@@ -256,7 +263,7 @@
     detenerConversionActiva();
     if(meshBuffer){gl.deleteBuffer(meshBuffer);meshBuffer=null;}
     meshVertexCount=0;modelBounds=null;
-    currentFile=null;resetStep();
+    importId++;currentFile=null;resetStep();
     fileName.textContent='Sin archivo';details.textContent='Listo para importar STL';empty.style.display='block';
     fileInput.value='';toast.style.display='none';
     makeGrid(-1.5);resetCamera();
@@ -312,15 +319,15 @@
     if(!file)return;
     if(!/\.stl$/i.test(file.name)){showError('Selecciona un archivo con extensión .stl');return;}
     if(file.size>300*1024*1024){showError('El archivo excede el límite de 300 MB de este visor.');return;}
-    // Un fichero no válido no debe cancelar una conversión legítima.
+    const requestId=++importId;
     detenerConversionActiva();
     try{
-      const buf=await file.arrayBuffer();const result=readSTL(buf);
+      const buf=await file.arrayBuffer();if(requestId!==importId)return;const result=readSTL(buf);
       const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,result.data,gl.STATIC_DRAW);
       const glError=gl.getError();if(glError!==gl.NO_ERROR){gl.deleteBuffer(buffer);throw Error('No hay suficiente memoria gráfica para este modelo.');}
       if(meshBuffer)gl.deleteBuffer(meshBuffer);
       meshBuffer=buffer;meshVertexCount=result.triangles*3;modelBounds=result.size;
-      currentFile=file;resetStep();
+      currentFile=file;resetStep();preloadKernel();
       fileName.textContent=file.name;
       const fmt=n=>Number(n.toFixed(3)).toLocaleString('es-ES',{maximumFractionDigits:3});
       details.textContent=result.triangles.toLocaleString('es-ES')+' triángulos · '+result.format+' · '+result.size.map(fmt).join(' × ')+' unidades';
@@ -356,7 +363,7 @@
     details.textContent='Iniciando conversión CAD…';
     const seconds=()=>(performance.now()-op.t0)/1000;
     try{
-      const buffer=await chosenFile.arrayBuffer();
+      const [buffer,wasm]=await Promise.all([chosenFile.arrayBuffer(),preloadKernel()]);
       if(op.cancelled || chosenFile!==currentFile)return;
       op.timer=setInterval(()=>{
         if(op.cancelled)return;
@@ -372,7 +379,7 @@
           if(data.result)resolve(data);
         };
         op.worker.onerror=()=>reject(Error('No se pudo ejecutar el motor CAD en este navegador.'));
-        op.worker.postMessage({stl:buffer,units:'mm',name:chosenFile.name.replace(/\.stl$/i,'')},[buffer]);
+        op.worker.postMessage({stl:buffer,wasm,experimental,units:'mm',name:chosenFile.name.replace(/\.stl$/i,'')},[buffer]);
       });
       if(op.cancelled || chosenFile!==currentFile)return;
       stepBlob=new Blob([data.result],{type:'application/step'});

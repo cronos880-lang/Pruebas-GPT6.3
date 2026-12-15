@@ -17,17 +17,19 @@ jobs:
         with:
           node-version: '24'
       - run: node tools/unpack.mjs
+      - run: node tests/compatibility.mjs
       - run: node tests/core_test.mjs
       - run: FIXTURES=fixtures node tests/g5.mjs
       - name: Verificar la exportación desde Chrome
         run: |
           npm install --ignore-scripts --no-save playwright@1.56.1
-          python3 tools/build_entrega.py G5_Beta_1
-          unzip -q entrega/Conversor_GPT_G5_Beta_1.zip
-          python3 -m http.server 8011 --bind 127.0.0.1 --directory Conversor_GPT_G5_Beta_1/app &
+          python3 tools/build_entrega.py G5_Beta_2
+          unzip -q entrega/Conversor_GPT_G5_Beta_2.zip
+          python3 -m http.server 8011 --bind 127.0.0.1 --directory Conversor_GPT_G5_Beta_2/app &
           serverpid=$!
           trap 'kill "$serverpid"' EXIT
-          CHROME="$(which google-chrome)" node tests/browser_real.mjs fixtures salida
+          CHROME="$(which google-chrome)" EXPECT_ENGINE=C17 node tests/browser_real.mjs fixtures salida
+          CHROME="$(which google-chrome)" EXPECT_ENGINE=G5 URL="http://127.0.0.1:8011/?motor=g5" node tests/browser_real.mjs fixtures experimental
   windows:
     runs-on: windows-latest
     timeout-minutes: 5
@@ -37,6 +39,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: python tools/build_entrega.py G5_Beta_1
+      - run: python tools/build_entrega.py G5_Beta_2
       - shell: powershell
         run: ./tests/windows.ps1

@@ -6,6 +6,8 @@ const require = createRequire(import.meta.url); const { chromium } = require('pl
 const [, , dir, out, only] = process.argv; fs.mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ executablePath:process.env.CHROME || undefined, args: ['--enable-unsafe-swiftshader'] });
 const page = await browser.newPage({ viewport: { width: 1400, height: 800 } }); const errors = [];
+let wasmRequests=0;
+page.on('request',req=>{if(req.url().endsWith('replicad_single.wasm.gz'))wasmRequests++});
 page.on('pageerror', e => errors.push(String(e)));
 page.on('dialog', d => d.accept(d.defaultValue()));
 await page.goto(process.env.URL || 'http://127.0.0.1:8011/');
@@ -20,6 +22,7 @@ for (const f of fs.readdirSync(dir).filter(f => /\.stl$/i.test(f) && (!only || f
   const seconds = ((Date.now() - t0) / 1000).toFixed(1);
   const details = await page.locator('#details').innerText();
   const done = !(await page.locator('#exportBtn').isDisabled());
+  if(done&&process.env.EXPECT_ENGINE&&!details.includes('· '+process.env.EXPECT_ENGINE+' ·'))throw Error('Motor incorrecto '+details);
   if (done) {
     const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#exportBtn').click()]);
     if(download.suggestedFilename()!==f.replace(/\.stl$/i,".step"))throw Error("La descarga no corresponde al STL elegido");
@@ -31,6 +34,7 @@ for (const f of fs.readdirSync(dir).filter(f => /\.stl$/i.test(f) && (!only || f
 if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
 console.log(`${ok}/${total} descargas; errores de página: ${errors.length ? errors.join('; ') : 'ninguno'}`);
 await browser.close();
+if(wasmRequests!==1)throw Error('Se esperaba una sola carga WASM por pestaña, hubo '+wasmRequests);
 if (!total||ok!==total||errors.length)throw Error('Fallo en el flujo real del navegador.');
 for (const name of fs.readdirSync(out).filter(n=>n.endsWith('.step'))) {
   const text=fs.readFileSync(path.join(out,name),'utf8');
