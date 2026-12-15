@@ -22,22 +22,20 @@ function basis(full, n, t, out, dout) {
   if (t >= full[n]) t = full[n] - 1e-12;
   let span = DEG; while (span < n - 1 && t >= full[span + 1]) span++;
   // Cox-de Boor con derivadas (NURBS Book A2.3 simplificado a primer orden).
-  const left = [0, 0, 0, 0], right = [0, 0, 0, 0], ndu = [[1, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
-  for (let j = 1; j <= DEG; j++) {
-    left[j] = t - full[span + 1 - j]; right[j] = full[span + j] - t; let saved = 0;
-    for (let r = 0; r < j; r++) {
-      ndu[j][r] = right[r + 1] + left[j - r];
-      const tmp = ndu[r][j - 1] / ndu[j][r];
-      ndu[r][j] = saved + right[r + 1] * tmp; saved = left[j - r] * tmp;
-    }
-    ndu[j][j] = saved;
-  }
-  for (let j = 0; j <= DEG; j++) out[j] = ndu[j][DEG];
-  if (dout) for (let r = 0; r <= DEG; r++) {
-    let d = 0;
-    if (r >= 1) d += ndu[r - 1][DEG - 1] / ndu[DEG][r - 1];
-    if (r <= DEG - 1) d -= ndu[r][DEG - 1] / ndu[DEG][r];
-    dout[r] = DEG * d;
+  // Grado cúbico fijo. Mismo orden aritmético sin crear tablas por punto.
+  const l1 = t - full[span], r1 = full[span + 1] - t;
+  const l2 = t - full[span - 1], r2 = full[span + 2] - t;
+  const l3 = t - full[span - 2], r3 = full[span + 3] - t;
+  const a = 1 / (r1 + l1);
+  const b = r1 * a / (r1 + l2), c = l1 * a / (r2 + l1);
+  const d = r1 * b / (r1 + l3);
+  const e = (l2 * b + r2 * c) / (r2 + l2);
+  const f = l1 * c / (r3 + l1);
+  out[0] = r1 * d; out[1] = l3 * d + r2 * e;
+  out[2] = l2 * e + r3 * f; out[3] = l1 * f;
+  if (dout) {
+    dout[0] = 3 * (0 - d); dout[1] = 3 * (d - e);
+    dout[2] = 3 * (e - f); dout[3] = 3 * f;
   }
   return span - DEG; // índice del primer punto de control afectado
 }
@@ -46,12 +44,15 @@ const bu = [0, 0, 0, 0], bv = [0, 0, 0, 0], dbu = [0, 0, 0, 0], dbv = [0, 0, 0, 
 /** Punto y derivadas parciales de la superficie en (u, v). */
 export function evalSurface(S, u, v) {
   const iu = basis(S.fu, S.nu, u, bu, dbu), iv = basis(S.fv, S.nv, v, bv, dbv), C = S.ctrl;
-  const p = [0, 0, 0], su = [0, 0, 0], sv = [0, 0, 0];
+  let x=0, y=0, z=0, ux=0, uy=0, uz=0, vx=0, vy=0, vz=0;
   for (let a = 0; a <= DEG; a++) for (let b = 0; b <= DEG; b++) {
     const k = ((iu + a) * S.nv + iv + b) * 3, w = bu[a] * bv[b], wu = dbu[a] * bv[b], wv = bu[a] * dbv[b];
-    for (let i = 0; i < 3; i++) { p[i] += w * C[k + i]; su[i] += wu * C[k + i]; sv[i] += wv * C[k + i]; }
+    const X = C[k], Y = C[k+1], Z = C[k+2];
+    x += w*X; y += w*Y; z += w*Z;
+    ux += wu*X; uy += wu*Y; uz += wu*Z;
+    vx += wv*X; vy += wv*Y; vz += wv*Z;
   }
-  return { p, su, sv };
+  return { p:[x,y,z], su:[ux,uy,uz], sv:[vx,vy,vz] };
 }
 
 const crossN = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -60,13 +61,19 @@ const crossN = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], 
 export function closest(S, x) {
   // Arranque desde las tres muestras más cercanas de la rejilla (evita mínimos locales y
   // bloqueos en el borde del dominio); se queda la mejor.
-  const G = S.grid, m = S.gridN, cand = [[Infinity, 0], [Infinity, 0], [Infinity, 0]];
+  const G = S.grid, m = S.gridN;
+  let d0 = Infinity, d1 = Infinity, d2 = Infinity, i0 = 0, i1 = 0, i2 = 0;
   for (let i = 0; i < G.length; i += 3) {
     const d = (G[i] - x[0]) ** 2 + (G[i + 1] - x[1]) ** 2 + (G[i + 2] - x[2]) ** 2;
-    if (d < cand[2][0]) { cand[2] = [d, i / 3]; cand.sort((a, b) => a[0] - b[0]); }
+    if (d >= d2) continue;
+    if (d < d0) {
+      d2 = d1; i2 = i1; d1 = d0; i1 = i0; d0 = d; i0 = i / 3;
+    } else if (d < d1) {
+      d2 = d1; i2 = i1; d1 = d; i1 = i / 3;
+    } else if (d < d2) { d2 = d; i2 = i / 3; }
   }
   let best = null;
-  for (const [, bi] of cand) {
+  for (const bi of [i0, i1, i2]) {
     const c = closestFrom(S, x, Math.floor(bi / (m + 1)) / m, (bi % (m + 1)) / m, 0, 30);
     if (!best || c.dd < best.dd) best = c;
     if (best.dd < 1e-9) break;
@@ -163,11 +170,32 @@ export function parametrize(mesh, tris, corners = null) {
   const fi = new Int32Array(verts.length).fill(-1); free.forEach((i, k) => { fi[i] = k; });
   const m = free.length, diag = new Float64Array(m);
   free.forEach((i, k) => { let sw = 0; for (const w of nbr[i].values()) sw += w; diag[k] = sw; });
+  // Matriz dispersa por filas. Se respeta el orden de cada Map para que
+  // el gradiente conjugado acumule en el mismo orden en las dos coordenadas.
+  const row = new Uint32Array(m + 1);
+  for (let k = 0; k < m; k++) {
+    let count = 0;
+    for (const j of nbr[free[k]].keys()) if (!fixed[j]) count++;
+    row[k + 1] = row[k] + count;
+  }
+  const col = new Uint32Array(row[m]), weight = new Float64Array(row[m]);
+  for (let k = 0; k < m; k++) {
+    let at = row[k];
+    for (const [j, w] of nbr[free[k]]) if (!fixed[j]) {
+      col[at] = fi[j]; weight[at++] = w;
+    }
+  }
+  const Ax = (vv, out) => {
+    for (let k = 0; k < m; k++) {
+      let r = diag[k] * vv[k];
+      for (let a = row[k]; a < row[k + 1]; a++) r -= weight[a] * vv[col[a]];
+      out[k] = r;
+    }
+  };
   for (const c of [0, 1]) {
     // A x = b con A = D - W (solo libres), b = suma de pesos por posiciones fijas.
     const b = new Float64Array(m), x = new Float64Array(m);
     free.forEach((i, k) => { let r = 0; for (const [j, w] of nbr[i]) if (fixed[j]) r += w * uv[j * 2 + c]; b[k] = r; x[k] = 0.5; });
-    const Ax = (vv, out) => { free.forEach((i, k) => { let r = diag[k] * vv[k]; for (const [j, w] of nbr[i]) if (!fixed[j]) r -= w * vv[fi[j]]; out[k] = r; }); };
     const r = new Float64Array(m), z = new Float64Array(m), p = new Float64Array(m), q = new Float64Array(m);
     Ax(x, q); for (let k = 0; k < m; k++) { r[k] = b[k] - q[k]; z[k] = r[k] / diag[k]; p[k] = z[k]; }
     let rz = 0; for (let k = 0; k < m; k++) rz += r[k] * z[k];
@@ -188,23 +216,23 @@ export function parametrize(mesh, tris, corners = null) {
 // ------------------------------------------------------------------------- ajuste
 
 /** Cholesky in situ de una matriz densa simétrica definida positiva (n×n, fila mayor). */
-function cholesky(A, n) {
+function cholesky(A, n, band) {
   for (let j = 0; j < n; j++) {
     let s = A[j * n + j];
-    for (let k = 0; k < j; k++) s -= A[j * n + k] ** 2;
+    for (let k = Math.max(0, j - band); k < j; k++) s -= A[j * n + k] ** 2;
     if (!(s > 0)) return false;
     const d = Math.sqrt(s); A[j * n + j] = d;
-    for (let i = j + 1; i < n; i++) {
-      let t = A[i * n + j]; for (let k = 0; k < j; k++) t -= A[i * n + k] * A[j * n + k];
+    for (let i = j + 1; i < n && i <= j + band; i++) {
+      let t = A[i * n + j]; for (let k = Math.max(0, i - band); k < j; k++) t -= A[i * n + k] * A[j * n + k];
       A[i * n + j] = t / d;
     }
   }
   return true;
 }
-function cholSolve(L, n, b) {
+function cholSolve(L, n, b, band) {
   const y = new Float64Array(n);
-  for (let i = 0; i < n; i++) { let t = b[i]; for (let k = 0; k < i; k++) t -= L[i * n + k] * y[k]; y[i] = t / L[i * n + i]; }
-  for (let i = n - 1; i >= 0; i--) { let t = y[i]; for (let k = i + 1; k < n; k++) t -= L[k * n + i] * y[k]; y[i] = t / L[i * n + i]; }
+  for (let i = 0; i < n; i++) { let t = b[i]; for (let k = Math.max(0, i - band); k < i; k++) t -= L[i * n + k] * y[k]; y[i] = t / L[i * n + i]; }
+  for (let i = n - 1; i >= 0; i--) { let t = y[i]; for (let k = i + 1; k < n && k <= i + band; k++) t -= L[k * n + i] * y[k]; y[i] = t / L[i * n + i]; }
   return y;
 }
 
@@ -241,8 +269,11 @@ function lsq(pts, uv, su, sv, lambda, wt = null) {
     if (i + 1 < nu && j + 1 < nv) add([[id(i, j), 1], [id(i + 1, j), -1], [id(i, j + 1), -1], [id(i + 1, j + 1), 1]], 2 * f);
   }
   for (let i = 0; i < N; i++) A[i * N + i] += 1e-9;
-  if (!cholesky(A, N)) return null;
-  const X = B.map(b => cholSolve(A, N, b)), ctrl = new Float64Array(N * 3);
+  // El soporte de cada muestra es de 4×4 controles. Las segundas
+  // diferencias caben en esa misma banda, que Cholesky conserva.
+  const band = DEG * (nv + 1);
+  if (!cholesky(A, N, band)) return null;
+  const X = B.map(b => cholSolve(A, N, b, band)), ctrl = new Float64Array(N * 3);
   for (let i = 0; i < N; i++) for (let d = 0; d < 3; d++) ctrl[i * 3 + d] = X[d][i];
   return { type: 'bspline', degree: DEG, nu, nv, fu: ku.full, fv: kv.full, ku: ku.knots, mu: ku.mults, kv: kv.knots, mv: kv.mults, ctrl };
 }

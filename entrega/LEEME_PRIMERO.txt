@@ -1,4 +1,4 @@
-VISOR STL A STEP · G5 BETA 2
+VISOR STL A STEP · G6 DESARROLLO
 
 Extrae el ZIP en una carpeta nueva. En Windows abre Iniciar_Conversor.bat.
 Mantén la consola abierta mientras usas el programa. Para salir cierra
@@ -8,13 +8,13 @@ la pestaña y la consola. No se instala nada y la conversión es local.
 2. Pulsa Convertir. Revisa el resumen de la barra inferior.
 3. Pulsa Exportar STEP y elige un nombre distinto al de tu STEP anterior.
 
-Hasta 400.000 triángulos se utiliza directamente el motor original C17.
+Hasta 400.000 triángulos se utiliza el motor G6 derivado de C17.
 El resultado no pasa por la conversión adicional de la Beta 1.
 Las piezas mayores usan el motor G5 experimental, hasta 1.000.000
 de triángulos y 100 MB. El resumen indica qué motor ha trabajado.
 
 Para comparar voluntariamente con el motor experimental, añade ?motor=g5
-al final de la dirección local en otra pestaña. Para volver a C17 abre
+al final de la dirección local en otra pestaña. Para volver a G6 abre
 la dirección inicial. Comprueba los encajes importantes en tu CAD.
 Las dos rutas pueden devolver zonas facetadas. Ninguna reconstruye el
 historial paramétrico nativo de Onshape.

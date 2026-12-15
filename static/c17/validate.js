@@ -18,7 +18,7 @@ const key = p => `${Math.round(p[0] * 1e5)},${Math.round(p[1] * 1e5)},${Math.rou
  * Devuelve { valid, volume, area, faces, bad } donde `bad` es el conjunto de
  * regiones cuya cara no es válida, falta o no tiene el área esperada.
  */
-export function validate(oc, stepText, brep, regionArea, ref = null) {
+export function validate(oc, stepText, brep, regionArea, ref = null, cache = null) {
   const E = oc.TopAbs_ShapeEnum, done = oc.IFSelect_ReturnStatus.IFSelect_RetDone;
   oc.FS.writeFile('/check.step', stepText);
   const reader = new oc.STEPControl_Reader(), progress = new oc.Message_ProgressRange();
@@ -30,14 +30,18 @@ export function validate(oc, stepText, brep, regionArea, ref = null) {
     result.readable = true;
     const check = new oc.BRepCheck_Analyzer(shape, true, false, false);
     result.valid = check.IsValid(); check.delete();
-    const props = new oc.GProp_GProps();
-    oc.BRepGProp.VolumeProperties(shape, props, true, false, false); result.volume = props.Mass();
-    oc.BRepGProp.SurfaceProperties(shape, props, false, false); result.area = props.Mass();
-    props.delete();
-    // La integración rápida de Open CASCADE se equivoca con caras de contorno complejo (bordes
-    // B-spline largos): se repite con integración adaptativa.
-    // (Su error puede ir en cualquier sentido, así que en un sólido válido siempre se repite.)
-    if (ref && !PLAIN && result.valid) { result.volume = precise(oc, shape, true); result.area = precise(oc, shape, false); }
+    // Para un sólido válido solo se usan las integrales adaptativas. Evitar
+    // calcular primero dos valores aproximados que se descartaban siempre.
+    if (ref && !PLAIN && result.valid) {
+      result.volume = precise(oc, shape, true);
+      result.area = precise(oc, shape, false);
+    } else {
+      const props = new oc.GProp_GProps();
+      try {
+        oc.BRepGProp.VolumeProperties(shape, props, true, false, false); result.volume = props.Mass();
+        oc.BRepGProp.SurfaceProperties(shape, props, false, false); result.area = props.Mass();
+      } finally { props.delete(); }
+    }
 
     // Vértices del B-rep -> caras que los usan.
     const vertexFaces = new Map();
@@ -66,7 +70,11 @@ export function validate(oc, stepText, brep, regionArea, ref = null) {
       const curFace = ex.Current(), face = oc.TopoDS.Face(curFace); curFace.delete();
       const g = new oc.GProp_GProps(); oc.BRepGProp.SurfaceProperties(face, g, false, false);
       let area = g.Mass(); g.delete();
-      const fc = new oc.BRepCheck_Analyzer(face, true, false, false), ok = fc.IsValid(); fc.delete();
+      let ok = result.valid;
+      if (!ok) {
+        const fc = new oc.BRepCheck_Analyzer(face, true, false, false);
+        try { ok = fc.IsValid(); } finally { fc.delete(); }
+      }
       const ee = new oc.TopExp_Explorer(face, E.TopAbs_EDGE, E.TopAbs_SHAPE);
       const rev = face.Orientation().value === 1;
       for (; ee.More(); ee.Next()) useEdge(ee.Current(), index, rev);
@@ -125,6 +133,12 @@ export function validate(oc, stepText, brep, regionArea, ref = null) {
       if (!e.seen || e.area < -1e-9 || Math.abs(e.area - want) > rel * want + slack) { result.bad.add(region); if (!result.reason.has(region)) result.reason.set(region, 'area'); (result.why = result.why || []).push([region, e.seen, +want.toFixed(4), +e.area.toFixed(4)]); }
     }
     result.unmatched = unmatched.length;
+    // El propietario conserva una sola forma, dentro de la misma instancia WASM.
+    if (cache && result.valid) {
+      cache.shape = shape;
+      cache.step = stepText;
+      shape = null;
+    }
     return result;
   } catch (error) {
     result.error = typeof error === 'number' ? 'excepción del motor CAD' : String(error.message || error);
@@ -143,15 +157,20 @@ export function validate(oc, stepText, brep, regionArea, ref = null) {
  * otros CAD (Parasolid/Onshape) necesitan para interpretar bien el contorno de esas caras.
  * Devuelve el texto nuevo o null si falla.
  */
-export function reexport(oc, stepText) {
+export function reexport(oc, stepText, validated = null) {
   const done = oc.IFSelect_ReturnStatus.IFSelect_RetDone;
   const reader = new oc.STEPControl_Reader(), writer = new oc.STEPControl_Writer(), progress = new oc.Message_ProgressRange();
   try {
-    oc.FS.writeFile('/final_in.step', stepText);
-    if (reader.ReadFile('/final_in.step') !== done || !reader.TransferRoots(progress)) return null;
-    const shape = reader.OneShape();
-    const ok = writer.Transfer(shape, oc.STEPControl_StepModelType.STEPControl_AsIs, true, progress) === done && writer.Write('/final_out.step') === done;
-    shape.delete();
+    let shape = validated;
+    if (!shape) {
+      oc.FS.writeFile('/final_in.step', stepText);
+      if (reader.ReadFile('/final_in.step') !== done || !reader.TransferRoots(progress)) return null;
+      shape = reader.OneShape();
+    }
+    let ok;
+    try {
+      ok = writer.Transfer(shape, oc.STEPControl_StepModelType.STEPControl_AsIs, true, progress) === done && writer.Write('/final_out.step') === done;
+    } finally { if (!validated) shape.delete(); }
     if (!ok) return null;
     // El STEP reescrito debe volver a leerse como sólido válido; si no, se conserva el original.
     const back = new oc.STEPControl_Reader();

@@ -2,7 +2,7 @@
 Crea entrega/Conversor_GPT_<VERSION>.zip con la aplicación web, el servidor local y los lanzadores."""
 import json, sys, zipfile, hashlib, pathlib, datetime
 root = pathlib.Path(__file__).resolve().parent.parent
-version = sys.argv[1] if len(sys.argv) > 1 else "G5_Beta_2"
+version = sys.argv[1] if len(sys.argv) > 1 else "G6_dev"
 name = f'Conversor_GPT_{version}'
 out = root / 'entrega' / f'{name}.zip'
 files = [root / 'index.html'] + sorted(p for p in (root / 'static').rglob('*') if p.is_file() and p.suffix != ".wasm")

@@ -148,10 +148,17 @@ export async function convertValidated(positions, engine, options = {}) {
 async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus = () => {}, trace = null, maxRounds = Infinity, dump = null, tolFactor = 1, facetRegions = null } = {}, polyGap = 1e-9, move = 1) {
   const factory = typeof engine === 'function' ? engine : null;
   let oc = factory ? await factory() : engine, fresh = true;
+  const cache = {};
+  function release() {
+    cache.shape?.delete();
+    cache.shape = cache.step = null;
+  }
+  try {
   const check_ = async (step, brep, regionArea) => {
+    release();
     if (factory && !fresh) { onStatus('Preparando el motor CAD…'); oc = await factory(); }
     fresh = false;
-    const r = validate(oc, step, brep, regionArea, { volume: mesh.volume, area: mesh.area });
+    const r = validate(oc, step, brep, regionArea, { volume: mesh.volume, area: mesh.area }, cache);
     // Tras un fallo interno el motor queda inutilizable: pedir uno nuevo la próxima vez.
     if (!factory || !(r.error || mesh_.nt > 50000)) fresh = true;
     return r;
@@ -297,8 +304,13 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
   last.report.checkedVolume = last.check.volume;
   // STEP final escrito por el motor CAD (curvas de parámetros y costuras para otros CAD).
   onStatus('Escribiendo el STEP final…');
-  const engineFinal = factory ? await factory() : oc;
-  const final = globalThis.process?.env?.NOREEXPORT ? null : reexport(engineFinal, last.step);
+  // Si ganó una ronda anterior, o falló la escritura rápida, releer como en C17.
+  let final = null;
+  if (!globalThis.process?.env?.NOREEXPORT) {
+    if (cache.shape && cache.step === last.step) final = reexport(oc, last.step, cache.shape);
+    if (!final) final = reexport(factory ? await factory() : oc, last.step);
+  }
   if (final) { last.step = final; last.report.reexported = true; }
   return { ...last, ...state };
+  } finally { release(); }
 }

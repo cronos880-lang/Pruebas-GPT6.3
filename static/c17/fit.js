@@ -181,6 +181,10 @@ export function refine(S0, P, scale, iterations = 25) {
   const sq = r => { let s = 0; for (let i = 0; i < m; i++) s += r[i] * r[i]; return s; };
   residuals(type, x, Q, r0);
   let c = sq(r0), lambda = 1e-3;
+  // Reutilizar el sistema amortiguado en todos los ensayos del ajuste.
+  // solve pivota las filas y altera ambos argumentos, se rellenan por completo.
+  const M = Array.from({length:n}, () => new Array(n)), rhs = new Array(n);
+  const JTJ = Array.from({length:n}, () => new Array(n)), g = new Array(n);
   const floor = m * (1e-10 * scale) ** 2;
   for (let it = 0; it < iterations && c > floor; it++) {
     for (let k = 0; k < n; k++) {
@@ -191,18 +195,22 @@ export function refine(S0, P, scale, iterations = 25) {
       const Jk = J[k], f = 1 / (2 * h);
       for (let i = 0; i < m; i++) Jk[i] = (rp[i] - rm[i]) * f;
     }
-    const JTJ = [], g = [];
     for (let i = 0; i < n; i++) {
-      JTJ.push(new Array(n)); let gi = 0; const Ji = J[i];
+      let gi = 0; const Ji = J[i];
       for (let q = 0; q < m; q++) gi += Ji[q] * r0[q];
-      g.push(-gi);
+      g[i] = -gi;
       for (let j = 0; j <= i; j++) { let t = 0; const Jj = J[j]; for (let q = 0; q < m; q++) t += Ji[q] * Jj[q]; JTJ[i][j] = t; }
     }
     for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) JTJ[i][j] = JTJ[j][i];
     let improved = false, done = false;
     for (let tries = 0; tries < 8; tries++) {
-      const M = JTJ.map((row, i) => row.map((v, j) => (i === j ? v * (1 + lambda) + 1e-12 * lambda : v)));
-      const step = solve(M, g.slice());
+      for (let i = 0; i < n; i++) {
+        const row = M[i], source = JTJ[i];
+        for (let j = 0; j < n; j++) row[j] = source[j];
+        row[i] = source[i] * (1 + lambda) + 1e-12 * lambda;
+        rhs[i] = g[i];
+      }
+      const step = solve(M, rhs);
       if (step) {
         const xn = x.map((v, i) => v + step[i]);
         residuals(type, xn, Q, r1);

@@ -7,7 +7,7 @@ import {convertValidated as experimental} from '../static/core/convert.js';
 import init from '../static/vendor/replicad_single.js';
 import {boss,revolve} from '../tools/synth.mjs';
 
-for (const n of [1,128,400000])assert.equal(route(n),'C17');
+for (const n of [1,128,400000])assert.equal(route(n),'G6');
 for (const n of [400001,1000000])assert.equal(route(n),'G5');
 for (const n of [-1,0,1.5,NaN,1000001])assert.throws(()=>route(n));
 assert.equal((await engineFor(100,true)).convert,experimental);
