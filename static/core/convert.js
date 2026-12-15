@@ -1,6 +1,11 @@
+import {withRecipe} from './recipe.js';
+import {inferLathe} from './lathe.js';
+import {orient,preserveCorners,planarRegions} from './guard.js';
+import {inferOperations,rebuild} from './operations.js';
+import {inspect} from './inspection.js';
 // Conversión completa: posiciones STL -> texto STEP con superficies analíticas.
 import { toBspline } from './freeform.js';
-import { buildMesh, components, dropFlatComponents, finishMesh } from './mesh.js';
+import { buildMesh, dropFlatComponents } from './mesh.js';
 import { segment, demote, mergeSameSurfaces, splitRegion, defaultTolerance } from './segment.js';
 import { buildBrep } from './brep.js';
 import { writeStep } from './step.js';
@@ -67,21 +72,21 @@ function oddTori(mesh, seg) {
   return out;
 }
 
-function prepare(positions, scale, onStatus, tolFactor = 1) {
+function prepareMesh(positions,scale,onStatus) {
   onStatus('Analizando la malla…');
   let mesh = buildMesh(positions, scale);
   if (!mesh.open && !mesh.nonManifold) mesh = dropFlatComponents(mesh);
   if (!mesh.nt) throw new Error('STL vacío o no válido.');
   if (mesh.open || mesh.nonManifold) throw new Error('Se requiere una malla cerrada. Repara el STL antes de convertir.');
   if (mesh.flipped) throw new Error('La malla tiene triángulos con orientación incoherente.');
-  if (mesh.volume < 0) {
-    // Malla con todas las normales hacia dentro: invertir todos los triángulos.
-    const T = mesh.T.slice(); for (let t = 0; t < mesh.nt; t++) { const b = T[t * 3 + 1]; T[t * 3 + 1] = T[t * 3 + 2]; T[t * 3 + 2] = b; }
-    const repairs = mesh.repairs; mesh = finishMesh(mesh.V, T, mesh.dropped); mesh.repairs = { ...(repairs || {}), flipped: true };
-  }
-  if (!(mesh.volume > 1e-9 * mesh.diag ** 3)) throw new Error('El STL no encierra un volumen válido.');
-  const comp = components(mesh);
+  const base=orient(mesh);
+  if (!(base.mesh.volume>1e-12*mesh.diag**3))throw Error('El STL no encierra un volumen válido.');
+  return base;
+}
+function prepare(positions,scale,onStatus,tolFactor=1,base=null){
+  const {mesh,comp}=base||prepareMesh(positions,scale,onStatus);
   onStatus('Reconociendo superficies…');
+  const planar=planarRegions(mesh,defaultTolerance(mesh));if(planar)return {mesh,comp,seg:planar,protectedCorners:0};
   const seg = segment(mesh, tolFactor !== 1 ? { tol: Math.min(0.06, defaultTolerance(mesh) * tolFactor) } : {});
   if (!globalThis.process?.env?.NORECOVER) recoverFacets(mesh, seg);
   mergeSameSurfaces(mesh, seg);
@@ -101,7 +106,8 @@ function prepare(positions, scale, onStatus, tolFactor = 1) {
     for (const r of toBspline(mesh, seg, odd)) odd.delete(r);
     if (odd.size) demote(mesh, seg, odd);
   }
-  return { mesh, comp, seg };
+  const protectedCorners=preserveCorners(mesh,seg);
+  return {mesh,comp,seg,protectedCorners};
 }
 
 function build(state, name, polyFaces) {
@@ -134,18 +140,77 @@ export function convert(positions, { scale = 1, name = 'pieza', onStatus = () =>
  * porque leer STEP enormes agota o corrompe la memoria del motor.
  */
 export async function convertValidated(positions, engine, options = {}) {
-  // Primer intento: vértices llevados con decisión a la intersección exacta de sus caras.
-  const first = await attempt(positions, engine, options, 1e-9, 3);
-  // Si hubo que degradar caras, probar con vértices más cerca de la malla y quitando también
-  // los puntos casi repetidos de los bordes poligonales, y quedarse con el mejor.
-  if (!first.report.demoted || first.mesh.nt > 50000) return first;
-  try {
-    const second = await attempt(positions, engine, { ...options, trace: null, dump: null }, 0.002, 1);
-    return second.report.faces < first.report.faces ? second : first;
-  } catch { return first; }
+  const {scale=1,name='pieza',onStatus=()=>{},parallel=null}=options;
+  const base=prepareMesh(positions,scale,onStatus),{mesh,comp}=base;
+  const factory=typeof engine==='function'?engine:()=>engine;
+  const plan=comp.count===1?inferOperations(mesh)||inferLathe(mesh):null;
+  const raw=mesh.repairs||mesh.dropped?{V:scale===1?positions:Float64Array.from(positions,v=>v*scale),
+    T:Uint32Array.from({length:positions.length/3},(_,i)=>i)}:mesh;
+  // Los índices de los triángulos de una reparación ya no corresponden a los originales.
+  async function measure(result,recipe=null){
+    onStatus('Midiendo el STEP final en ambos sentidos…');
+    const stats=await inspect(result.oc,result.step,raw,parallel);
+    const {deviation,faces,types,solids,volume,area}=stats;
+    const expected=recipe?1:result.brep.shells.filter(s=>s.faces.length&&!(s.parent>=0)).length;
+    if(solids!==expected)throw Error('El número de sólidos cambió en la exportación.');
+    const tube=recipe?.tube&&recipe.sag>.049;
+    const volumeError=Math.abs(volume/mesh.volume-1),areaError=Math.abs(area/mesh.area-1);
+    let allowed=.02;
+    if(tube){
+      const angle=2*Math.PI/recipe.stock.segments;
+      allowed=Math.min(.03,angle/Math.sin(angle)-1+.0002);
+    }
+    if(volumeError>allowed||areaError>.02)throw Error('El STEP final cambia el volumen o el área.');
+    const {affected,...distances}=deviation;
+    const warnings=[];
+    if(deviation.max>.05)warnings.push((tube?'Tubo circular inferido. ':'')+'Diferencia muestreada con el STL de '+deviation.max.toFixed(3)+' mm. Revisa las cotas.');
+    if(mesh.checkAssembly)warnings.push('Revisa la posible superposición de cuerpos.');
+    if(mesh.repairs?.filled)warnings.push('Se han cerrado huecos en la malla.');
+    const report={...result.report,faces,types,solids,checkedVolume:volume,checkedArea:area,volumeError,
+      deviation:distances,warnings,operations:recipe||undefined,repairs:mesh.repairs};
+    delete result.oc;
+    return {...result,report,affected};
+  }
+  // Reconstrucción de perfiles escalonados, corte y acabado con operaciones nativas.
+  if(plan&&(plan.profile||plan.finish||plan.tube||plan.sag>.049)&&!options.facetRegions&&!options.dump){
+    try{
+      onStatus('Reconstruyendo operaciones CAD…');
+      const oc=await factory(),step=withRecipe(rebuild(oc,plan),plan);
+      const candidate=await measure({oc,mesh,comp,step,report:{triangles:mesh.nt,volume:mesh.volume,
+        area:mesh.area,curves:{},edgeDeviation:0,rounds:0,demoted:0,reconstructed:true}},plan);
+      const d=candidate.report.deviation;
+      if(d.max<=Math.max(.05,plan.sag+.006)&&d.forward.vertexMax<.012){delete candidate.affected;return candidate}
+    }catch(error){options.trace?.({operationError:String(error)})}
+  }
+  let best=null,lastError=null;
+  async function evaluate(extra,gap,move){
+    try{
+      const out=await attempt(positions,engine,{...options,base,...extra},gap,move);
+      const r=await measure(out);
+      const p=r.report,q=best?.report;
+      const score=x=>[x.deviation.max>.05?1:0,Math.floor(x.deviation.max/.005),x.faces,x.deviation.max];
+      const a=score(p),b=q?score(q):null;
+      const i=b?a.findIndex((v,j)=>v!==b[j]):-1;
+      if(!best||(i>=0&&a[i]<b[i]))best=r;
+    }catch(e){lastError=e;options.trace?.({candidateError:String(e)})}
+  }
+  await evaluate({},1e-9,3);
+  if(best?.report.demoted&&mesh.nt<=50000&&!best.report.freeform)
+    await evaluate({trace:null,dump:null},.002,1);
+  // Aislar el defecto antes de considerar un facetado global. Las reparaciones
+  // cambian la numeración, por lo que solo se usan índices de mallas intactas.
+  if(best?.report.deviation.max>.05&&raw===mesh&&best.affected.size)
+    await evaluate({exactTriangles:best.affected,trace:null,dump:null},1e-9,1);
+  if((!best||best.report.deviation.max>.1)&&mesh.nt<=50000&&!mesh.repairs?.filled)
+    await evaluate({exactTriangles:'all',trace:null,dump:null,maxRounds:1},1e-9,1);
+  if(!best)throw lastError||Error('Sin candidato verificable.');
+  if(plan&&!plan.profile&&!plan.finish&&!best.report.demoted&&best.report.deviation.max<=.05)
+    best.report.recognized=plan;
+  delete best.affected;
+  return best;
 }
 
-async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus = () => {}, trace = null, maxRounds = Infinity, dump = null, tolFactor = 1, facetRegions = null } = {}, polyGap = 1e-9, move = 1) {
+async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus = () => {}, trace = null, maxRounds = Infinity, dump = null, tolFactor = 1, facetRegions = null, base=null, exactTriangles=null } = {}, polyGap = 1e-9, move = 1) {
   const factory = typeof engine === 'function' ? engine : null;
   let oc = factory ? await factory() : engine, fresh = true;
   const check_ = async (step, brep, regionArea) => {
@@ -157,13 +222,18 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
     return r;
   };
   let mesh_ = { nt: 0 };
-  const state = prepare(positions, scale, onStatus, tolFactor); state.polyGap = polyGap; state.move = move; state.dense = new Set(); state.denseTried = new Set();
+  const state = prepare(positions, scale, onStatus, tolFactor,base); state.polyGap = polyGap; state.move = move; state.dense = new Set(); state.denseTried = new Set();
   const { mesh, seg } = state; mesh_ = mesh;
+  if(exactTriangles) {
+    const regions=exactTriangles==='all'?new Set(seg.reg):new Set([...exactTriangles].map(t=>seg.reg[t]));
+    demote(mesh,seg,regions);
+  }
   // Solo para diagnóstico: pasar a facetas desde el principio las regiones indicadas.
   if (facetRegions) { const sel = new Set(); seg.prims.forEach((p, i) => { if (facetRegions(p, i)) sel.add(i); }); if (sel.size) demote(mesh, seg, sel); }
-  const polyFaces = new Set(); let demoted = 0, rounds = 0, good = null;
+  const polyFaces = new Set(); let demoted = exactTriangles?1:0, rounds = 0, good = null;
   // En mallas grandes cada ronda es cara: las caras defectuosas pasan directamente a facetas.
   const big = mesh.nt > 50000;
+  if(exactTriangles)for(let i=0;i<seg.prims.length;i++)if(seg.prims[i].facet)polyFaces.add(i);
   for (; rounds < Math.min(maxRounds, big ? 10 : 7); rounds++) {
     onStatus(rounds ? `Corrigiendo caras problemáticas (intento ${rounds})…` : 'Construyendo el sólido…');
     const t0 = performance.now();
@@ -186,10 +256,10 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
     const areaOk = Math.abs(check.area - mesh.area) <= 0.02 * mesh.area;
     const solid = check.valid && volumeOk && areaOk;
     if (trace) trace({ round: rounds, ms: Math.round(performance.now() - t0), valid: check.valid, readable: check.readable, faces: check.faces, mine: out.report.faces, unmatched: check.unmatched, free: check.free, bad: [...check.bad].slice(0, 12), nbad: check.bad.size, vol: +(check.volume / mesh.volume).toFixed(4), area: +(check.area / mesh.area).toFixed(4), error: check.error, why: (check.why || []).slice(0, 6).map(w => w.concat(seg.prims[w[0]].S.type)), mm: (check.mismatch || []).slice(0, 8).map(([r, d]) => [r, seg.prims[r].S.type, +d.toFixed(1)]), kinds: (() => { const k = {}; for (const r of check.bad) { const key = (seg.prims[r].facet ? 'faceta' : seg.prims[r].S.type) + ':' + (check.reason.get(r) || '?'); k[key] = (k[key] || 0) + 1; } return k; })() });
-    if (solid && (!good || check.bad.size <= good.check.bad.size)) good = { ...out, check, rounds };
+    if (solid && (!good || check.bad.size <= good.check.bad.size)) good = { ...out, check, rounds, reg:seg.reg.slice(), demoted };
     // Las facetas ya no se pueden degradar más: si solo quedan facetas señaladas en un sólido válido, se acepta.
     const pending = [...check.bad].filter(r => !seg.prims[r].facet);
-    if (solid && !pending.length) { if (!good || good.check.bad.size) good = { ...out, check, rounds }; break; }
+    if (solid && !pending.length) { if (!good || good.check.bad.size) good = { ...out, check, rounds, reg:seg.reg.slice(), demoted }; break; }
     // Caras a degradar: las señaladas o, si el fallo es global, todas las que aún no son facetas.
     let bad = [...check.bad];
     if (!bad.length) bad = seg.prims.map((p, i) => i).filter(i => !(polyFaces.has(i) && seg.prims[i].facet));
@@ -270,9 +340,9 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
   const FREEFORM = Number(globalThis.process?.env?.FREEFORM) || 0.15;
   let freeform = false;
   if (good) {
-    let facetArea = 0; for (let t = 0; t < mesh.nt; t++) if (seg.prims[seg.reg[t]].facet) facetArea += mesh.A[t];
+    let facetArea = 0; for (let t = 0; t < mesh.nt; t++) if (seg.prims[good.reg[t]].facet) facetArea += mesh.A[t];
     const curved = good.brep.faces.filter(f => f.loops.length && f.S.type !== 'plane').length;
-    if (curved && facetArea > FREEFORM * mesh.area) { fallbackGood = good; good = null; freeform = true; onStatus('Pieza con formas libres: usando caras planas exactas…'); }
+    if (!exactTriangles && curved && facetArea > FREEFORM * mesh.area) { fallbackGood = good; good = null; freeform = true; onStatus('Pieza con formas libres: usando caras planas exactas…'); }
   }
   if (!good) {
     // Último recurso: todo el sólido con facetas planas (como una conversión facetada clásica).
@@ -285,20 +355,20 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
     for (let t = 0; t < mesh.nt; t++) regionArea[seg.reg[t]] += mesh.A[t];
     const check = await check_(out.step, out.brep, regionArea);
     if (trace) trace({ round: 'facetas', valid: check.valid, vol: +(check.volume / mesh.volume).toFixed(4), area: +(check.area / mesh.area).toFixed(4), nbad: check.bad.size, error: check.error });
-    if (check.valid && Math.abs(check.volume - mesh.volume) <= 0.02 * Math.abs(mesh.volume)) good = { ...out, check, rounds };
+    if (check.valid && Math.abs(check.area-mesh.area)<=0.02*mesh.area && Math.abs(check.volume - mesh.volume) <= 0.02 * Math.abs(mesh.volume)) good = { ...out, check, rounds, reg:seg.reg.slice(), demoted };
   }
   // Si el facetado completo no sale válido, se conserva el resultado anterior, que sí lo era.
   if (!good) good = fallbackGood;
   if (!good) throw new Error('No se pudo obtener un sólido válido a partir de este STL.');
   const last = good; rounds = good.rounds;
-  last.report.rounds = rounds; last.report.demoted = demoted;
+  last.report.rounds = rounds; last.report.demoted = last.demoted;
   if (freeform && last !== fallbackGood) last.report.freeform = true;
   if (mesh.repairs) last.report.repairs = mesh.repairs;
   last.report.checkedVolume = last.check.volume;
   // STEP final escrito por el motor CAD (curvas de parámetros y costuras para otros CAD).
   onStatus('Escribiendo el STEP final…');
-  const engineFinal = factory ? await factory() : oc;
+  const engineFinal = factory && last.check.error ? await factory() : oc;
   const final = globalThis.process?.env?.NOREEXPORT ? null : reexport(engineFinal, last.step);
   if (final) { last.step = final; last.report.reexported = true; }
-  return { ...last, ...state };
+  return { ...last, ...state, oc:engineFinal };
 }

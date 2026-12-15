@@ -1,11 +1,11 @@
 """Construye la versión descargable: python tools/build_entrega.py VERSION
-Crea entrega/Conversor_Cloude_<VERSION>.zip con la aplicación web, el servidor local y los lanzadores."""
+Crea entrega/Conversor_GPT_<VERSION>.zip con la aplicación web, el servidor local y los lanzadores."""
 import json, sys, zipfile, hashlib, pathlib, datetime
 root = pathlib.Path(__file__).resolve().parent.parent
-version = sys.argv[1] if len(sys.argv) > 1 else 'C1'
-name = f'Conversor_Cloude_{version}'
+version = sys.argv[1] if len(sys.argv) > 1 else "G5_Beta_1"
+name = f'Conversor_GPT_{version}'
 out = root / 'entrega' / f'{name}.zip'
-files = [root / 'index.html'] + sorted(p for p in (root / 'static').rglob('*') if p.is_file())
+files = [root / 'index.html'] + sorted(p for p in (root / 'static').rglob('*') if p.is_file() and p.suffix != ".wasm")
 manifest = {}
 with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
     for p in files:

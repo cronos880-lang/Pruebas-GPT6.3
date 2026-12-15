@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Visor STL a STEP · C17</title>
+  <title>Visor STL a STEP · G5 Beta 1</title>
   <style>
     :root { color-scheme: dark; --bg:#0e121b; --surface:#171d28; --edge:#2c3544; --text:#e9eef7; --muted:#8e9caf; --blue:#458fff; }
     * { box-sizing:border-box; }
@@ -71,7 +71,7 @@
       <div class="brand-icon" aria-hidden="true">
         <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 7 9 5v10l-9-5V7Zm18 0-9 5v10l9-5V7Z"/></svg>
       </div>
-      <div><div class="brand-name" title="Visor STL a STEP · C17">Visor STL a STEP · C17</div><div class="brand-subtitle">Visualización y conversión CAD</div></div>
+      <div><div class="brand-name" title="Visor STL a STEP · G5 Beta 1">Visor STL a STEP · G5 Beta 1</div><div class="brand-subtitle">Visualización y conversión CAD</div></div>
     </div>
     <div class="buttons">
       <button id="newBtn" title="Limpiar el visor (Ctrl+N)">
@@ -115,7 +115,7 @@
   const profileSelect = document.getElementById('conversionProfile');
   let stepProfile='precision';
   profileSelect.addEventListener('change',()=>{resetStep();details.textContent='Modo seleccionado: '+profileSelect.options[profileSelect.selectedIndex].text;});
-  function resetStep(){ stepBlob=null; exportBtn.disabled=true; convertBtn.disabled=!currentFile || !!activeOp || cancelInProgress || cancellationError; progressUI.hidden=true; progressValue=0; conversionPercent.classList.remove('failed'); }
+  function resetStep(){ details.title=""; stepBlob=null; exportBtn.disabled=true; convertBtn.disabled=!currentFile || !!activeOp || cancelInProgress || cancellationError; progressUI.hidden=true; progressValue=0; conversionPercent.classList.remove('failed'); }
   const canvas = document.getElementById('view');
   const viewport = document.getElementById('viewport');
   const fileInput = document.getElementById('fileInput');
@@ -380,7 +380,7 @@
       exportBtn.disabled=false;
       updateProgress({estado:'terminado',segundos:seconds()},true);
       details.textContent='STEP CAD generado · '+data.summary;
-      details.title=details.textContent;
+      details.title=details.textContent;if(data.report?.warnings?.length)showError(data.report.warnings.join(" "));
     }catch(e){
       if(e && e.cancelado)return;
       console.error(e);

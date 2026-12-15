@@ -28,7 +28,7 @@ while ($oyente.IsListening) {
     $ruta = [System.Uri]::UnescapeDataString($ctx.Request.Url.AbsolutePath.TrimStart('/'))
     if ($ruta -eq '') { $ruta = 'index.html' }
     $archivo = [System.IO.Path]::GetFullPath((Join-Path $raizCompleta $ruta))
-    if (-not $archivo.StartsWith($raizCompleta) -or -not (Test-Path -LiteralPath $archivo -PathType Leaf)) {
+    if (-not $archivo.StartsWith(($raizCompleta + [IO.Path]::DirectorySeparatorChar), [StringComparison]::OrdinalIgnoreCase) -or -not (Test-Path -LiteralPath $archivo -PathType Leaf)) {
       $ctx.Response.StatusCode = 404
     } else {
       $ext = [System.IO.Path]::GetExtension($archivo).ToLower()

@@ -4,7 +4,7 @@
 import fs from 'fs'; import path from 'path'; import { createRequire } from 'module';
 const require = createRequire(import.meta.url); const { chromium } = require('playwright');
 const [, , dir, out, only] = process.argv; fs.mkdirSync(out, { recursive: true });
-const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
+const browser = await chromium.launch({ executablePath:process.env.CHROME || undefined, args: ['--enable-unsafe-swiftshader'] });
 const page = await browser.newPage({ viewport: { width: 1400, height: 800 } }); const errors = [];
 page.on('pageerror', e => errors.push(String(e)));
 page.on('dialog', d => d.accept(d.defaultValue()));
@@ -30,3 +30,8 @@ for (const f of fs.readdirSync(dir).filter(f => /\.stl$/i.test(f) && (!only || f
 if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
 console.log(`${ok}/${total} descargas; errores de página: ${errors.length ? errors.join('; ') : 'ninguno'}`);
 await browser.close();
+if (!total||ok!==total||errors.length)throw Error('Fallo en el flujo real del navegador.');
+for (const name of fs.readdirSync(out).filter(n=>n.endsWith('.step'))) {
+  const text=fs.readFileSync(path.join(out,name),'utf8');
+  if(!text.startsWith('ISO-10303-21;')||!text.includes('END-ISO-10303-21;'))throw Error('Descarga STEP incompleta');
+}

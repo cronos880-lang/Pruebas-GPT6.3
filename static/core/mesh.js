@@ -1,11 +1,12 @@
 // Malla indexada: soldadura de vértices, adyacencias y comprobaciones básicas.
 
 /** Lee un STL binario o ASCII y devuelve Float32Array con 9 números por triángulo. */
-export function parseSTL(buffer) {
+export function parseSTL(buffer,limit=1000000) {
   const bytes = new Uint8Array(buffer);
   if (bytes.length >= 84) {
     const count = new DataView(buffer).getUint32(80, true);
-    if (84 + count * 50 === bytes.length) {
+    if (count>0 && 84 + count * 50 <= bytes.length) {
+      if(count>limit)throw Error("El STL supera el millón de triángulos.");
       const out = new Float32Array(count * 9), view = new DataView(buffer);
       for (let i = 0; i < count; i++) {
         const base = 84 + i * 50 + 12;
@@ -15,9 +16,12 @@ export function parseSTL(buffer) {
     }
   }
   const text = new TextDecoder().decode(bytes), out = [];
-  const re = /vertex\s+(\S+)\s+(\S+)\s+(\S+)/g;
+  const re = /\bvertex\s+(\S+)\s+(\S+)\s+(\S+)/gi;
   let m;
-  while ((m = re.exec(text))) out.push(+m[1], +m[2], +m[3]);
+  while ((m = re.exec(text))) {
+    if(out.length>=limit*9)throw Error('El STL supera el millón de triángulos.');
+    out.push(+m[1],+m[2],+m[3]);
+  }
   return new Float32Array(out);
 }
 
@@ -27,22 +31,29 @@ export function parseSTL(buffer) {
  */
 export function buildMesh(positions, scale = 1) {
   const nt0 = positions.length / 9;
-  const map = new Map(), coords = [];
-  const tri = new Int32Array(nt0 * 3);
-  const f32 = new Float32Array(3), u32 = new Uint32Array(f32.buffer);
-  for (let i = 0; i < nt0 * 3; i++) {
-    f32[0] = positions[i * 3] + 0; f32[1] = positions[i * 3 + 1] + 0; f32[2] = positions[i * 3 + 2] + 0;
-    if (f32[0] === 0) f32[0] = 0; if (f32[1] === 0) f32[1] = 0; if (f32[2] === 0) f32[2] = 0;
-    const key = u32[0] + ',' + u32[1] + ',' + u32[2];
-    let id = map.get(key);
-    if (id === undefined) {
-      id = coords.length / 3; map.set(key, id);
-      coords.push(f32[0] * scale, f32[1] * scale, f32[2] * scale);
+  if(!Number.isInteger(nt0)||!nt0||nt0>1000000||!(scale>0&&Number.isFinite(scale)))throw Error('Tamaño o escala de STL no válidos.');
+  // Tabla de índices cerrada. La comparación completa resuelve colisiones sin aproximar cotas.
+  const tri=new Int32Array(nt0*3),coords=new Float64Array(positions.length);
+  const f32=new Float32Array(3),u32=new Uint32Array(f32.buffer);
+  const size=2**Math.ceil(Math.log2(nt0*4.5)),slots=new Uint32Array(size);
+  let nv=0;
+  for(let i=0;i<tri.length;i++){
+    const x=positions[i*3]+0,y=positions[i*3+1]+0,z=positions[i*3+2]+0;
+    if(!Number.isFinite(x+y+z))throw Error('El STL contiene coordenadas no finitas.');
+    f32[0]=x;f32[1]=y;f32[2]=z;
+    const hash=Math.imul(u32[0],73856093)^Math.imul(u32[1],19349663)^Math.imul(u32[2],83492791);
+    let at=(hash^(hash>>>16))&(size-1);
+    while(slots[at]){
+      const p=3*(slots[at]-1);
+      if(coords[p]===x&&coords[p+1]===y&&coords[p+2]===z)break;
+      at=(at+1)&(size-1);
     }
-    tri[i] = id;
+    if(!slots[at]){coords[nv*3]=x;coords[nv*3+1]=y;coords[nv*3+2]=z;slots[at]=++nv}
+    tri[i]=slots[at]-1;
   }
+  for(let i=0;i<nv*3;i++)coords[i]*=scale;
   // Quitar degenerados y duplicados exactos.
-  const seen = new Set(); let nt = 0, dropped = 0;
+  const seen=new Int32Array(2**Math.ceil(Math.log2(nt0*1.6))); let nt = 0, dropped = 0;
   for (let t = 0; t < nt0; t++) {
     const a = tri[t * 3], b = tri[t * 3 + 1], c = tri[t * 3 + 2];
     if (a === b || b === c || a === c) { dropped++; continue; }
@@ -54,12 +65,20 @@ export function buildMesh(positions, scale = 1) {
       const l2 = Math.max(ux * ux + uy * uy + uz * uz, vx * vx + vy * vy + vz * vz);
       if (!(cr > 1e-9 * l2)) { dropped++; continue; }
     }
-    const lo = Math.min(a, b, c), key = lo === a ? `${a},${b},${c}` : lo === b ? `${b},${c},${a}` : `${c},${a},${b}`;
-    if (seen.has(key)) { dropped++; continue; }
-    seen.add(key);
+    const lo=Math.min(a,b,c),u=lo===a?b:lo===b?c:a,v=lo===a?c:lo===b?a:b;
+    let at=(Math.imul(lo,73856093)^Math.imul(u,19349663)^Math.imul(v,83492791))&(seen.length-1);
+    let repeated=false;
+    while(seen[at]){
+      const h=seen[at]-1;
+      const k=tri[h]===lo?0:tri[h+1]===lo?1:2;
+      if(tri[h+k]===lo&&tri[h+(k+1)%3]===u&&tri[h+(k+2)%3]===v){repeated=true;break}
+      at=(at+1)&(seen.length-1);
+    }
+    if(repeated){dropped++;continue}
+    seen[at]=nt*3+1;
     tri[nt * 3] = a; tri[nt * 3 + 1] = b; tri[nt * 3 + 2] = c; nt++;
   }
-  let mesh = finishMesh(new Float64Array(coords), tri.slice(0, nt * 3), dropped);
+  let mesh = finishMesh(coords.slice(0,3*nv), nt===nt0?tri:tri.slice(0, nt * 3), dropped);
   if (mesh.open) mesh = repair(mesh);
   if (!mesh.open && !mesh.nonManifold) mesh = collapseShortEdges(mesh);
   return mesh;
@@ -219,23 +238,31 @@ export function finishMesh(V, T, dropped = 0) {
   const nv = V.length / 3, nt = T.length / 3;
   // Gemelos de semiarista: adj[3t+k] = semiarista opuesta a la arista (k -> k+1) o -1.
   const adj = new Int32Array(nt * 3).fill(-1);
-  const edgeMap = new Map();
+  // En el caso ordinario solo se almacena la primera semiarista por clave.
+  const edgeMap=new Map(),unusual=new Map();
   let open = 0, nonManifold = 0, flipped = 0, shared = 0;
   const multi = new Uint8Array(nt * 3);
   for (let h = 0; h < nt * 3; h++) {
     const t = (h / 3) | 0, k = h % 3;
     const a = T[h], b = T[t * 3 + (k + 1) % 3];
     const key = a < b ? a * nv + b : b * nv + a;
-    const list = edgeMap.get(key);
-    if (list === undefined) edgeMap.set(key, [h]); else list.push(h);
+    const first=edgeMap.get(key);
+    if(first===undefined){edgeMap.set(key,h);open++}
+    else if(adj[first]<0){
+      adj[first]=h;adj[h]=first;open--;
+      if(T[first]===T[h])flipped++;
+    }else{
+      if(!unusual.has(key)){
+        unusual.set(key,[first,adj[first]]);
+        if(T[first]===T[adj[first]])flipped--;
+      }
+      unusual.get(key).push(h);
+    }
   }
-  for (const list of edgeMap.values()) {
-    if (list.length === 1) open++;
-    else if (list.length === 2) {
-      const [h1, h2] = list;
-      if (T[h1] === T[h2]) flipped++;
-      adj[h1] = h2; adj[h2] = h1;
-    } else if (list.length % 2 === 0) {
+  edgeMap.clear();
+  for(const list of unusual.values()){
+    for(const h of list)adj[h]=-1;
+    if (list.length % 2 === 0) {
       // Arista compartida por varios sólidos: emparejar caras consecutivas alrededor de la arista.
       const a = T[list[0]], b = T[((list[0] / 3) | 0) * 3 + (list[0] % 3 + 1) % 3];
       const e = [V[b * 3] - V[a * 3], V[b * 3 + 1] - V[a * 3 + 1], V[b * 3 + 2] - V[a * 3 + 2]];

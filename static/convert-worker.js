@@ -5,7 +5,7 @@ import initOpenCascade from './vendor/replicad_single.js';
 import { convertValidated } from './core/convert.js';
 import { parseSTL } from './core/mesh.js';
 
-export const MAX_TRIANGLES = 400000;
+export const MAX_TRIANGLES = 1000000;
 const NAMES = { plane: ['plano', 'planos'], cylinder: ['cilindro', 'cilindros'], cone: ['cono', 'conos'], sphere: ['esfera', 'esferas'], torus: ['toro', 'toros'], extrusion: ['superficie extruida', 'superficies extruidas'], bspline: ['superficie libre (B-spline)', 'superficies libres (B-spline)'] };
 
 function summary(report) {
@@ -14,7 +14,40 @@ function summary(report) {
   if (report.repairs) text += ' Se reparó la malla antes de convertir.';
   if (report.freeform) text += ' Pieza con formas libres: se ha convertido con caras planas exactas (correcta, pero no editable como superficies).';
   else if (report.demoted) text += ' Algunas zonas se dejaron con caras planas.';
-  return text;
+  const plan=report.operations||report.recognized;
+  if(plan?.profile)text+=' Revolución de perfil.';
+  if(plan?.finish)text+=' Acabado de '+plan.finish.kind+' de '+plan.finish.radius.toFixed(3)+' mm.';
+  if(plan?.cuts?.length)text+=' '+plan.cuts.length+' cortes reconocidos.';
+  if(report.deviation)text+=' Diferencia muestreada ≤ '+(Math.ceil(report.deviation.max*1000)/1000).toFixed(3)+' mm.';
+  return (report.warnings?.length?'⚠ '+report.warnings.join(' ')+' ':'')+text;
+}
+
+async function parallel(a,b){
+  const {directed}=await import('./core/distance.js');
+  const simple=()=>[directed(a,b),directed(b,a)];
+  if(!self.Worker||navigator.hardwareConcurrency<3||a.T.length+b.T.length<48000||a.T.length>1200000)return simple();
+  let worker;
+  try{
+    worker=new Worker(new URL('./distance-worker.js',import.meta.url),{type:'module'});
+    const back=new Promise((resolve,reject)=>{
+      worker.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data.result);
+      worker.onerror=e=>{e.preventDefault();reject(Error('Medición en serie'))};
+      worker.postMessage({a:b,b:{V:a.V,T:a.T}});
+    });
+    return [directed(a,b),await back];
+  }catch{return simple()}finally{worker?.terminate()}
+}
+
+async function loadWasm(){
+  const url=new URL('./vendor/replicad_single.wasm.gz',import.meta.url);
+  const response=await fetch(url);
+  if(!response.ok)throw Error('No se pudo leer el motor CAD local.');
+  let bytes=new Uint8Array(await response.arrayBuffer());
+  if(bytes[0]===31&&bytes[1]===139){
+    const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+    bytes=new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+  return WebAssembly.compile(bytes);
 }
 
 // Avance aproximado de cada fase, para la barra de progreso.
@@ -32,11 +65,11 @@ self.onmessage = async ({ data }) => {
     const scale = { mm: 1, cm: 10, in: 25.4 }[data.units || 'mm']; if (!scale) throw new Error('Unidad no válida.');
     const positions = data.stl ? parseSTL(data.stl) : new Float32Array(data.positions);
     if (!positions.length || positions.length % 9 || positions.length > MAX_TRIANGLES * 9) throw new Error(`STL vacío o superior a ${MAX_TRIANGLES.toLocaleString('es-ES')} triángulos.`);
-    post('Cargando el motor CAD (22 MB la primera vez)…');
+    post('Cargando el motor CAD (7 MB comprimidos)…');
     // El WebAssembly se compila una vez; cada motor nuevo reutiliza el módulo compilado.
-    const wasm = await WebAssembly.compileStreaming(fetch(new URL('./vendor/replicad_single.wasm', import.meta.url)));
+    const wasm = await loadWasm();
     const engine = () => initOpenCascade({ instantiateWasm: (imports, done) => { WebAssembly.instantiate(wasm, imports).then(i => done(i, wasm)); return {}; }, print: () => {}, printErr: () => {} });
-    const result = await convertValidated(positions, engine, { scale, name: data.name || 'pieza', onStatus: post });
+    const result = await convertValidated(positions, engine, { scale, name: data.name || 'pieza', onStatus: post, parallel });
     const bytes = new TextEncoder().encode(result.step);
     self.postMessage({ result: bytes.buffer, summary: summary(result.report), report: result.report }, [bytes.buffer]);
   } catch (error) {

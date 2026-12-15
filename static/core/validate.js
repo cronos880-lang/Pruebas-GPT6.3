@@ -127,7 +127,7 @@ export function validate(oc, stepText, brep, regionArea, ref = null) {
     result.unmatched = unmatched.length;
     return result;
   } catch (error) {
-    result.error = typeof error === 'number' ? 'excepción del motor CAD' : String(error.message || error);
+    result.valid = false; result.error = typeof error === 'number' ? 'excepción del motor CAD' : String(error.message || error);
     return result;
   } finally {
     for (const list of edgeUse.values()) for (const item of list) item.edge.delete();

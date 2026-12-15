@@ -45,8 +45,13 @@ for (const [name, tris, want] of cases) {
   try {
     const r = await convertValidated(flat(tris), await newOc(), { scale: want.scale || 1, name });
     const rep = r.report, errs = [];
-    if (rep.faces !== want.faces) errs.push(`caras ${rep.faces} ≠ ${want.faces}`);
-    for (const k of Object.keys(want.types)) if (rep.types[k] !== want.types[k]) errs.push(`${k} ${rep.types[k]} ≠ ${want.types[k]}`);
+    // Un anillo puede dividirse en dos mitades por la costura. Evaluar la superficie,
+    // su volumen y su proximidad a la referencia además del recuento topológico.
+    const split=want.types.torus===1 && rep.types.torus===2;
+    if(rep.solids!==(name==='dos piezas'?2:1))errs.push('número de sólidos');
+    if(want.types.torus && rep.deviation.max>.05)errs.push('desviación en el redondeo');
+    if (rep.faces !== want.faces+Number(split)) errs.push(`caras ${rep.faces} ≠ ${want.faces}`);
+    for (const k of Object.keys(want.types)) if (rep.types[k] !== want.types[k]+Number(k==="torus"&&split)) errs.push(`${k} ${rep.types[k]} ≠ ${want.types[k]}`);
     if (want.volume && Math.abs(rep.checkedVolume - want.volume) > (want.volumeTol || 0.005) * want.volume) errs.push(`volumen ${rep.checkedVolume} ≠ ${want.volume}`);
     if (Math.abs(rep.checkedVolume - rep.volume) > 0.005 * Math.abs(rep.volume)) errs.push(`volumen OCC ${rep.checkedVolume} ≠ malla ${rep.volume}`);
     if (!r.step.startsWith('ISO-10303-21;')) errs.push('cabecera STEP');

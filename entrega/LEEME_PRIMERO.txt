@@ -1,37 +1,24 @@
-CONVERSOR 3D · STL -> STEP  (versión descargable)
-=================================================
+VISOR STL A STEP · G5 BETA 1
 
-Qué es
-------
-El Visor STL a STEP (interfaz R21) con el motor de Cloude, igual que la web de pruebas, para usarla sin conexión en tu equipo.
-Convierte un STL en un STEP con caras reales (planos, cilindros, conos, esferas,
-toros y superficies extruidas) que se puede editar en Onshape u otros programas CAD.
-Todo ocurre en tu equipo: ningún archivo sale de él.
+Extrae todo el ZIP en una carpeta nueva. En Windows abre Iniciar_Conversor.bat.
+Se abrirá el navegador. Mantén abierta la consola mientras uses el programa.
+Para salir cierra la pestaña y la consola. No se instala ningún programa.
+En Linux y macOS ejecuta sh iniciar_conversor.sh con Python 3 disponible.
 
-Cómo se usa (Windows)
----------------------
-1. Extrae TODO el ZIP en una carpeta (no lo abras desde dentro del ZIP).
-2. Haz doble clic en  Iniciar_Conversor.bat
-3. Se abre una ventana negra y, después, el navegador con el conversor.
-4. Abre tu STL, elige las unidades y pulsa "Convertir y descargar STEP".
-5. Para terminar, cierra el navegador y la ventana negra.
+1. Abre o arrastra un STL expresado en milímetros.
+2. Pulsa Convertir. Revisa el resumen de la barra inferior.
+3. Pulsa Exportar STEP y elige el nombre del archivo.
+4. Abre el resultado en tu CAD y comprueba los ajustes importantes.
 
-No instala nada ni necesita Python. Usa PowerShell, que viene con Windows.
-Si Windows avisa de que el archivo procede de Internet, elige "Más información" ->
-"Ejecutar de todas formas" (o en Propiedades del ZIP marca "Desbloquear" antes de extraer).
+Usa Edge, Chrome o Firefox modernos con WebGL, WebAssembly y descompresión gzip.
+No abras index.html mediante doble clic. Hace falta el servidor local incluido.
+Todo el proceso se ejecuta en tu ordenador. No se envían modelos a terceros.
 
-Linux o macOS
--------------
-Ejecuta  ./iniciar_conversor.sh  (necesita python3) y abre http://localhost:8765/
+Un aviso de diferencia indica cuánto difieren las muestras de los dos modelos.
+Si se infiere un tubo circular, el contorno entre vértices puede variar respecto
+al polígono del STL. Comprueba los diámetros y la intención de diseño. Un hueco
+cerrado por reparación y los cuerpos que podrían solaparse también se avisan.
 
-Requisitos
-----------
-- Un navegador actual (Edge, Chrome o Firefox).
-- Memoria: piezas de más de 100.000 triángulos pueden tardar 1-2 minutos y usar
-  bastante memoria del navegador.
-
-Límites
--------
-No reconstruye el historial paramétrico ni las cotas. Las zonas que no se reconocen
-(formas libres, mallas con mucho ruido o muy pocas facetas) quedan con caras planas.
-Cada STEP se comprueba con Open CASCADE antes de descargarse.
+Las operaciones inferidas se guardan en un comentario de los STEP reconstruidos
+por operaciones. Onshape importará un sólido, sin el historial nativo del diseño.
+Esta beta no se ha certificado para fabricación. Conserva siempre tu STL original.

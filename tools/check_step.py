@@ -29,7 +29,7 @@ props = GProp_GProps(); BRepGProp.SurfaceProperties_s(shape, props, 1e-5); out['
 names = {0: 'plane', 1: 'cylinder', 2: 'cone', 3: 'sphere', 4: 'torus'}
 types = {}; e = TopExp_Explorer(shape, TopAbs_FACE); bad = 0
 while e.More():
-    f = TopoDS.Face(e.Current()); t = int(BRepAdaptor_Surface(f).GetType()); k = names.get(t, 'other'); types[k] = types.get(k, 0) + 1
+    f = TopoDS.Face_s(e.Current()); t = int(BRepAdaptor_Surface(f).GetType()); k = names.get(t, 'other'); types[k] = types.get(k, 0) + 1
     if not BRepCheck_Analyzer(f).IsValid(): bad += 1
     e.Next()
 out['types'] = types; out['bad_faces'] = bad
