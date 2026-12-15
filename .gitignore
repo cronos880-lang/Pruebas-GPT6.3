@@ -4,3 +4,5 @@ __pycache__/
 node_modules/
 tools/.onshape_doc.json
 static/vendor/replicad_single.wasm
+
+cases/

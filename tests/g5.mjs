@@ -59,4 +59,11 @@ const src={T:[0,1,2],V:[0,0,0,1,0,0,0,1,0]};
 const dest={T:src.T,V:[0,0,1,1,0,1,0,1,1]};
 assert.equal(directed(src,dest).max,1);
 assert.equal(directed(dest,src).max,1);
+// Malla densa con avellanado: también ejercita el segundo Worker en Chrome.
+const turned=revolve([[2,0],[12,0],[12,5],[4,5],[2,3],[2,0]],96).map(([a,b,c])=>[a,c,b]);
+const sink=await run('avellanado',turned);
+assert.equal(sink.report.types.cone,1);
+assert.equal(readRecipe(sink.step).cuts[0].operation,'avellanado');
+const dense=await run('denso',ring(2100));
+assert.equal(dense.report.faces,4);
 console.log('Pruebas G5 correctas');

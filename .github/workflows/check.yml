@@ -22,7 +22,21 @@ jobs:
       - name: Verificar la exportación desde Chrome
         run: |
           npm install --ignore-scripts --no-save playwright@1.56.1
-          python3 -m http.server 8011 --bind 127.0.0.1 &
+          python3 tools/build_entrega.py G5_Beta_1
+          unzip -q entrega/Conversor_GPT_G5_Beta_1.zip
+          python3 -m http.server 8011 --bind 127.0.0.1 --directory Conversor_GPT_G5_Beta_1/app &
           serverpid=$!
           trap 'kill "$serverpid"' EXIT
           CHROME="$(which google-chrome)" node tests/browser_real.mjs fixtures salida
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python tools/build_entrega.py G5_Beta_1
+      - shell: powershell
+        run: ./tests/windows.ps1

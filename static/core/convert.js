@@ -1,3 +1,4 @@
+import {inferOriented} from './frame.js';
 import {withRecipe} from './recipe.js';
 import {inferLathe} from './lathe.js';
 import {orient,preserveCorners,planarRegions} from './guard.js';
@@ -140,10 +141,10 @@ export function convert(positions, { scale = 1, name = 'pieza', onStatus = () =>
  * porque leer STEP enormes agota o corrompe la memoria del motor.
  */
 export async function convertValidated(positions, engine, options = {}) {
-  const {scale=1,name='pieza',onStatus=()=>{},parallel=null}=options;
+  const {scale=1,onStatus=()=>{},parallel=null}=options;
   const base=prepareMesh(positions,scale,onStatus),{mesh,comp}=base;
   const factory=typeof engine==='function'?engine:()=>engine;
-  const plan=comp.count===1?inferOperations(mesh)||inferLathe(mesh):null;
+  const plan=comp.count===1?inferOperations(mesh)||inferLathe(mesh)||inferOriented(mesh):null;
   const raw=mesh.repairs||mesh.dropped?{V:scale===1?positions:Float64Array.from(positions,v=>v*scale),
     T:Uint32Array.from({length:positions.length/3},(_,i)=>i)}:mesh;
   // Los índices de los triángulos de una reparación ya no corresponden a los originales.
@@ -163,6 +164,7 @@ export async function convertValidated(positions, engine, options = {}) {
     if(volumeError>allowed||areaError>.02)throw Error('El STEP final cambia el volumen o el área.');
     const {affected,...distances}=deviation;
     const warnings=[];
+    if(result.keepMixed)warnings.push('Superficies mixtas. Comprueba la importación CAD.');
     if(deviation.max>.05)warnings.push((tube?'Tubo circular inferido. ':'')+'Diferencia muestreada con el STL de '+deviation.max.toFixed(3)+' mm. Revisa las cotas.');
     if(mesh.checkAssembly)warnings.push('Revisa la posible superposición de cuerpos.');
     if(mesh.repairs?.filled)warnings.push('Se han cerrado huecos en la malla.');
@@ -172,7 +174,7 @@ export async function convertValidated(positions, engine, options = {}) {
     return {...result,report,affected};
   }
   // Reconstrucción de perfiles escalonados, corte y acabado con operaciones nativas.
-  if(plan&&(plan.profile||plan.finish||plan.tube||plan.sag>.049)&&!options.facetRegions&&!options.dump){
+  if(plan&&(plan.profile||plan.finish||plan.tube||plan.sag>.049||plan.cuts.length)&&!options.facetRegions&&!options.dump){
     try{
       onStatus('Reconstruyendo operaciones CAD…');
       const oc=await factory(),step=withRecipe(rebuild(oc,plan),plan);
@@ -197,6 +199,8 @@ export async function convertValidated(positions, engine, options = {}) {
   await evaluate({},1e-9,3);
   if(best?.report.demoted&&mesh.nt<=50000&&!best.report.freeform)
     await evaluate({trace:null,dump:null},.002,1);
+  if(best?.report.freeform&&mesh.nt<=50000)
+    await evaluate({trace:null,dump:null,optionsKeepMixed:true},.002,1);
   // Aislar el defecto antes de considerar un facetado global. Las reparaciones
   // cambian la numeración, por lo que solo se usan índices de mallas intactas.
   if(best?.report.deviation.max>.05&&raw===mesh&&best.affected.size)
@@ -204,13 +208,12 @@ export async function convertValidated(positions, engine, options = {}) {
   if((!best||best.report.deviation.max>.1)&&mesh.nt<=50000&&!mesh.repairs?.filled)
     await evaluate({exactTriangles:'all',trace:null,dump:null,maxRounds:1},1e-9,1);
   if(!best)throw lastError||Error('Sin candidato verificable.');
-  if(plan&&!plan.profile&&!plan.finish&&!best.report.demoted&&best.report.deviation.max<=.05)
-    best.report.recognized=plan;
+
   delete best.affected;
   return best;
 }
 
-async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus = () => {}, trace = null, maxRounds = Infinity, dump = null, tolFactor = 1, facetRegions = null, base=null, exactTriangles=null } = {}, polyGap = 1e-9, move = 1) {
+async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus = () => {}, trace = null, maxRounds = Infinity, dump = null, tolFactor = 1, facetRegions = null, base=null, exactTriangles=null, optionsKeepMixed=false } = {}, polyGap = 1e-9, move = 1) {
   const factory = typeof engine === 'function' ? engine : null;
   let oc = factory ? await factory() : engine, fresh = true;
   const check_ = async (step, brep, regionArea) => {
@@ -218,12 +221,11 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
     fresh = false;
     const r = validate(oc, step, brep, regionArea, { volume: mesh.volume, area: mesh.area });
     // Tras un fallo interno el motor queda inutilizable: pedir uno nuevo la próxima vez.
-    if (!factory || !(r.error || mesh_.nt > 50000)) fresh = true;
+    if (!factory || !(r.error || r.faces > 15000)) fresh = true;
     return r;
   };
-  let mesh_ = { nt: 0 };
   const state = prepare(positions, scale, onStatus, tolFactor,base); state.polyGap = polyGap; state.move = move; state.dense = new Set(); state.denseTried = new Set();
-  const { mesh, seg } = state; mesh_ = mesh;
+  const { mesh, seg } = state;
   if(exactTriangles) {
     const regions=exactTriangles==='all'?new Set(seg.reg):new Set([...exactTriangles].map(t=>seg.reg[t]));
     demote(mesh,seg,regions);
@@ -342,7 +344,7 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
   if (good) {
     let facetArea = 0; for (let t = 0; t < mesh.nt; t++) if (seg.prims[good.reg[t]].facet) facetArea += mesh.A[t];
     const curved = good.brep.faces.filter(f => f.loops.length && f.S.type !== 'plane').length;
-    if (!exactTriangles && curved && facetArea > FREEFORM * mesh.area) { fallbackGood = good; good = null; freeform = true; onStatus('Pieza con formas libres: usando caras planas exactas…'); }
+    if (!exactTriangles && !optionsKeepMixed && curved && facetArea > FREEFORM * mesh.area) { fallbackGood = good; good = null; freeform = true; onStatus('Pieza con formas libres: usando caras planas exactas…'); }
   }
   if (!good) {
     // Último recurso: todo el sólido con facetas planas (como una conversión facetada clásica).
@@ -367,8 +369,8 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
   last.report.checkedVolume = last.check.volume;
   // STEP final escrito por el motor CAD (curvas de parámetros y costuras para otros CAD).
   onStatus('Escribiendo el STEP final…');
-  const engineFinal = factory && last.check.error ? await factory() : oc;
+  const engineFinal = factory && !fresh ? await factory() : oc;
   const final = globalThis.process?.env?.NOREEXPORT ? null : reexport(engineFinal, last.step);
   if (final) { last.step = final; last.report.reexported = true; }
-  return { ...last, ...state, oc:engineFinal };
+  return { ...last, ...state, oc:engineFinal,keepMixed:optionsKeepMixed };
 }

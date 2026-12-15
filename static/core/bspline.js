@@ -294,22 +294,29 @@ function fitOnce(mesh, tris, tol, options = {}) {
   for (let level = 0; level < 5; level++) {
     const [su, sv] = spans(total);
     if ((su + DEG) * (sv + DEG) > maxCtrl) break;
-    let S = null, err = Infinity;
+    let S = null, err = Infinity, interior = Infinity;
     for (let it = 0; it < CORR; it++) {
       S = lsq(pts, uv, su, sv, options.lambda ?? 1e-4, wt); if (!S) break;
       makeGrid(S);
       // Corrección de parámetros: cada punto a su proyección sobre la superficie actual.
-      err = 0;
+      err = 0; interior = 0;
       for (let k = 0; k < pts.length; k++) {
         // Los puntos del borde siguen en su lado del cuadrado (solo se deslizan a lo largo de él).
         const pin = PIN && k < nP && par.fixed[k], pu = uv[k * 2], pv = uv[k * 2 + 1];
         const c = closestFrom(S, pts[k], pu, pv, pin ? (pu === 0 || pu === 1 ? 1 : 0) | (pv === 0 || pv === 1 ? 2 : 0) : 0);
         uv[k * 2] = c.u; uv[k * 2 + 1] = c.v; if (k < nP) err = Math.max(err, c.dd);
+        else {
+          // Un ajuste que interpola los vértices aún puede abombarse entre ellos.
+          // Reforzar las muestras interiores problemáticas durante la siguiente iteración.
+          interior = Math.max(interior,c.dd);
+          if(c.dd>Math.max(tol*2,.035))wt[k]=Math.min(.6,wt[k]*2);
+        }
       }
     }
     if (!S) break;
-    if (!best || err < best.err) best = { S, err, uv: uv.slice(), su, sv };
-    if (err <= tol) break;
+    const score=Math.max(err,interior*.4);
+    if (!best || score < best.score) best = { S, err, score, interior, uv: uv.slice(), su, sv };
+    if (err <= tol && interior <= Math.max(.04,tol*2)) break;
     total *= 2;
   }
   if (!best || best.err > (options.accept ?? 2 * tol)) return best ? { fail: best.err } : null;
@@ -322,7 +329,9 @@ function fitOnce(mesh, tris, tol, options = {}) {
     if (!S2) continue;
     makeGrid(S2); let e2 = 0;
     for (let k = 0; k < nP; k++) e2 = Math.max(e2, closestFrom(S2, pts[k], uvE[k * 2], uvE[k * 2 + 1]).dd);
-    if (e2 <= Math.max(1.25 * best.err, tol)) { best = { ...best, S: S2, err: Math.max(best.err, e2), uv: uvE, plain: best }; break; }
+    let inside=0;
+    for(let k=nP;k<pts.length;k++)inside=Math.max(inside,closestFrom(S2,pts[k],uvE[k*2],uvE[k*2+1]).dd);
+    if (inside<=Math.max(.04,best.interior*1.1) && e2 <= Math.max(1.25 * best.err, tol)) { best = { ...best, S: S2, err: Math.max(best.err, e2), uv: uvE, plain: best }; break; }
   }
   // La superficie no debe ser mucho mayor que la zona (ondulaciones o pliegues fuera de los datos).
   // Sin pliegues: todos los triángulos de la zona conservan la orientación en el parámetro, y el

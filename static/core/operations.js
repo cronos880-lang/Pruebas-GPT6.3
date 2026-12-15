@@ -114,6 +114,27 @@ function repetitions(cuts) {
   }
   return patterns;
 }
+// Una boca cónica conecta la última sección cilíndrica con un anillo de la tapa.
+function countersink(mesh,c,axis,hi){
+  const x=(axis+1)%3,y=(axis+2)%3,{V,T}=mesh;
+  const radius=v=>Math.hypot(V[v*3+x]-c.x,V[v*3+y]-c.y);
+  const slopes=[];
+  function test(a,b){
+    const dz=V[b*3+axis]-c.high;
+    if(dz>eps&&eq(V[a*3+axis],c.high)&&eq(radius(a),c.r))slopes.push((radius(b)-c.r)/dz);
+  }
+  for(let j=0;j<T.length;j++){
+    const a=T[j],b=T[j%3===2?j-2:j+1];test(a,b);test(b,a);
+  }
+  if(slopes.length<14)return null;
+  const slope=avg(slopes);
+  if(slope<.05||!slopes.every(s=>Math.abs(s-slope)<.0005))return null;
+  const r=c.r+slope*(hi-c.high);
+  let onRim=0;
+  for(let v=0;v<mesh.nv;v++)if(eq(V[v*3+axis],hi)&&eq(radius(v),r))onRim++;
+  if(onRim<14)return null;
+  return {r,angle:360/Math.PI*Math.atan((r-c.r)/(hi-c.high))};
+}
 export function inferOperations(mesh) {
   if(mesh.nt>160000||mesh.shared)return null;
   for(const axis of [2,0,1]){
@@ -132,6 +153,11 @@ export function inferOperations(mesh) {
         c.x=pair.x=(pair.x+c.x)/2;c.y=pair.y=(pair.y+c.y)/2;
         c.operation=c.r>pair.r?'cajeado':'taladro';
       }else c.operation=c.kind==='slot'?'ranura':eq(c.low,lo)&&eq(c.high,stock.high)?'pasante':'ciego';
+    }
+    if(rim<eps)for(const c of cuts){
+      if(c.operation!=='ciego'||c.kind!=='circle'||c.high>=hi-eps)continue;
+      const mouth=countersink(mesh,c,axis,hi);
+      if(mouth){c.operation='avellanado';c.mouth=mouth}
     }
     const patterns=repetitions(cuts);
     let finish=null;
@@ -152,12 +178,13 @@ export function inferOperations(mesh) {
 export function rebuild(oc,plan){
   const pool=scope(),hold=pool.keep;
   const {stock,cuts,finish,lo,hi,axis}=plan;
-  const xyz=(x,y,z)=>axis===2?[x,y,z]:axis===0?[z,x,y]:[y,z,x];
+  const xyz=(x,y,z)=>plan.basis?[0,1,2].map(k=>x*plan.basis[0][k]+y*plan.basis[1][k]+z*plan.basis[2][k]):
+    axis===2?[x,y,z]:axis===0?[z,x,y]:[y,z,x];
   const point=(x,y,z)=>hold(new oc.gp_Pnt(...xyz(x,y,z)));
   const dir=hold(new oc.gp_Dir(...xyz(0,0,1))),u=hold(new oc.gp_Dir(...xyz(1,0,0)));
   const frame=(x,y,z)=>hold(new oc.gp_Ax2(point(x,y,z),dir,u));
   const progress=hold(new oc.Message_ProgressRange());
-  const coord=p=>[p.X(),p.Y(),p.Z()][axis];
+  const coord=p=>plan.basis?p.X()*plan.basis[2][0]+p.Y()*plan.basis[2][1]+p.Z()*plan.basis[2][2]:[p.X(),p.Y(),p.Z()][axis];
   function soften(shape,r,top,chamfer=false){
     const maker=hold(chamfer?new oc.BRepFilletAPI_MakeChamfer(shape):
       new oc.BRepFilletAPI_MakeFillet(shape,oc.ChFi3d_FilletShape.ChFi3d_Rational));
@@ -171,6 +198,10 @@ export function rebuild(oc,plan){
     return hold(maker.Shape());
   }
   function primitive(f,z,end){
+    if(f.mouth){
+      const profile=[[0,z],[f.r,z],[f.r,f.high],[f.mouth.r,hi],[f.mouth.r,hi+1],[0,hi+1]];
+      return turn(oc,{center:[f.x,f.y],profile},point,dir,hold);
+    }
     if(f.kind==='circle')return hold(hold(new oc.BRepPrimAPI_MakeCylinder(frame(f.x,f.y,z),f.r,end-z)).Shape());
     // Ranura oblonga mediante dos cilindros tangentes y su tramo central.
     const box=(x,y,w,h)=>hold(hold(new oc.BRepPrimAPI_MakeBox(frame(x-w/2,y-h/2,z),w,h,end-z)).Shape());
@@ -179,7 +210,7 @@ export function rebuild(oc,plan){
       let s=box(f.x,f.y,dx>eps?2*dx:f.w,dy>eps?2*dy:f.h);
       for(const sign of [-1,1]){
         const cap=primitive({kind:'circle',x:f.x+sign*dx,y:f.y+sign*dy,r:f.r},z,end);
-        const fuse=hold(new oc.BRepAlgoAPI_Fuse(s,cap,progress));s=hold(fuse.Shape());
+        const fuse=hold(new oc.BRepAlgoAPI_Fuse(s,cap,progress));fuse.SimplifyResult(true,true,1e-7);s=hold(fuse.Shape());
       }
       return s;
     }
@@ -197,6 +228,10 @@ export function rebuild(oc,plan){
       s=hold(op.Shape());
     }
     if(finish)s=soften(s,finish.radius,true,finish.kind==='chaflán');
+    if(cuts.some(c=>c.kind==='slot')){
+      const unify=hold(new oc.ShapeUpgrade_UnifySameDomain(s,true,true,false));
+      unify.Build();s=hold(unify.Shape());
+    }
     return writeShape(oc,s);
   }finally{pool.close()}
 }

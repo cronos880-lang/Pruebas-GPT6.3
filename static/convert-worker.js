@@ -14,11 +14,12 @@ function summary(report) {
   if (report.repairs) text += ' Se reparó la malla antes de convertir.';
   if (report.freeform) text += ' Pieza con formas libres: se ha convertido con caras planas exactas (correcta, pero no editable como superficies).';
   else if (report.demoted) text += ' Algunas zonas se dejaron con caras planas.';
-  const plan=report.operations||report.recognized;
+  const plan=report.operations;
   if(plan?.profile)text+=' Revolución de perfil.';
   if(plan?.finish)text+=' Acabado de '+plan.finish.kind+' de '+plan.finish.radius.toFixed(3)+' mm.';
   if(plan?.cuts?.length)text+=' '+plan.cuts.length+' cortes reconocidos.';
-  if(report.deviation)text+=' Diferencia muestreada ≤ '+(Math.ceil(report.deviation.max*1000)/1000).toFixed(3)+' mm.';
+  if(plan?.patterns?.length)text+=' Patrón '+plan.patterns[0].type+'.';
+  if(report.deviation && report.deviation.max<=.05)text+=' Diferencia muestreada ≤ '+(Math.ceil(report.deviation.max*1000)/1000).toFixed(3)+' mm.';
   return (report.warnings?.length?'⚠ '+report.warnings.join(' ')+' ':'')+text;
 }
 
@@ -54,7 +55,7 @@ async function loadWasm(){
 function percentOf(status) {
   const round = /intento (\d+)/.exec(status);
   if (round) return Math.min(85, 55 + 5 * +round[1]);
-  const table = [['Cargando el motor', 2], ['Analizando', 5], ['Reconociendo', 15], ['Construyendo', 35], ['Comprobando', 55], ['Reintentando', 70], ['Usando caras planas', 85], ['Escribiendo el STEP', 92]];
+  const table = [['Cargando el motor', 2], ['Analizando', 5], ['Reconociendo', 15], ['Reconstruyendo', 35], ['Midiendo', 95], ['Construyendo', 35], ['Comprobando', 55], ['Reintentando', 70], ['Usando caras planas', 85], ['Escribiendo el STEP', 92]];
   for (const [key, value] of table) if (status.startsWith(key)) return value;
   return null;
 }

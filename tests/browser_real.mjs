@@ -13,7 +13,7 @@ let ok = 0, total = 0;
 for (const f of fs.readdirSync(dir).filter(f => /\.stl$/i.test(f) && (!only || f.includes(only))).sort()) {
   total++;
   await page.locator('#fileInput').setInputFiles(path.join(dir, f));
-  await page.waitForFunction(() => !document.querySelector('#convertBtn').disabled, null, { timeout: 120000 });
+  await page.waitForFunction(name => document.querySelector('#fileName').textContent===name && !document.querySelector('#convertBtn').disabled, f, { timeout: 120000 });
   const t0 = Date.now();
   await page.locator('#convertBtn').click();
   await page.waitForFunction(() => !document.querySelector('#exportBtn').disabled || document.querySelector('#conversionProgress').dataset.state === 'failed', null, { timeout: 900000 });
@@ -22,6 +22,7 @@ for (const f of fs.readdirSync(dir).filter(f => /\.stl$/i.test(f) && (!only || f
   const done = !(await page.locator('#exportBtn').isDisabled());
   if (done) {
     const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#exportBtn').click()]);
+    if(download.suggestedFilename()!==f.replace(/\.stl$/i,".step"))throw Error("La descarga no corresponde al STL elegido");
     await download.saveAs(path.join(out, f.replace(/\.stl$/i, '.step'))); ok++;
   }
   const toast = done ? '' : ' | ' + await page.locator('#error').innerText();
