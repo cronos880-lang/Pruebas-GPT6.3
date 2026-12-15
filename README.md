@@ -2,6 +2,8 @@
 
 Versión de compatibilidad para conservar las superficies que reconocía C17 y evitar repeticiones de la conversión. El código de C17 se mantiene aislado en `static/c17/`. La Beta 1 se conserva en el historial y en [su informe](HISTORICO_BETA_1.md).
 
+[Descargar Conversor_GPT_G5_Beta_2.zip](https://github.com/cronos880-lang/Pruebas-GPT6.3/raw/refs/heads/main/entrega/Conversor_GPT_G5_Beta_2.zip) · [Pruebas en Windows y Chrome](https://github.com/cronos880-lang/Pruebas-GPT6.3/actions/runs/49642230046)
+
 ## Inicio
 
 1. Extrae el ZIP de la Beta 2 en una carpeta nueva. En Windows abre `Iniciar_Conversor.bat`. En Linux y macOS ejecuta `sh iniciar_conversor.sh` con Python 3.
@@ -39,3 +41,7 @@ python tools/build_entrega.py G5_Beta_2
 Las pruebas de [GitHub Actions](https://github.com/cronos880-lang/Pruebas-GPT6.3/actions) usan modelos sintéticos. Verifican el lanzador de Windows y las dos rutas de exportación en Chrome. Para repetir las pruebas de placas de la ruta experimental se puede ejecutar `python tests/plates.py` con CadQuery y luego `node tests/check_plates.mjs`.
 
 [Procedencia y referencia de C17](ORIGEN.md)
+
+SHA-256 del ZIP de la Beta 2
+
+`2539153c81603bc78cc93ae2d15ebebcc4d715691e6a77f51f4e41cbab3253f1`
