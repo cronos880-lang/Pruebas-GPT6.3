@@ -1,0 +1,44 @@
+﻿Pieza;Triángulos de entrada;Caras C17;Caras G5;Sólidos G5;Volumen G5 mm³ (relectura nativa);Máx. muestreado STL a STEP mm;Máx. muestreado STEP a STL mm;Operaciones reconstruidas;Información y avisos
+abierto;10;6;6;1;1000,0;0,000000;5,000000;Reconocimiento de superficies;Diferencia muestreada con el STL de 5.000 mm. Revisa las cotas. Se han cerrado huecos en la malla.
+anidado;24;12;12;2;1064,0;0,000000;0,000000;Reconocimiento de superficies;Revisa la posible superposición de cuerpos.
+borde15;24728;39;36;1;11923,769;0,004045;0,004220;Perfil y operaciones;
+borde45;3560;108;36;1;11923,769;0,036989;0,037622;Perfil y operaciones;
+cruzado;24;12;12;2;1125,0;0,000000;0,000000;Reconocimiento de superficies;Revisa la posible superposición de cuerpos.
+hueco12;768;18;18;1;7803,057;0,000000;0,000000;Reconocimiento de superficies;
+hueco16;1024;22;22;1;7805,066;0,000000;0,000000;Reconocimiento de superficies;
+hueco24;1536;30;30;1;7806,471;0,000000;0,000000;Reconocimiento de superficies;
+hueco6;384;12;12;1;7787,824;0,000000;0,000000;Reconocimiento de superficies;
+hueco8;512;14;14;1;7797,035;0,000000;0,000000;Reconocimiento de superficies;
+invertido;24;Rechazada;12;2;1125,0;0,000000;0,000000;Reconocimiento de superficies;
+perfil10;80;20;20;1;7062,564;0,000000;0,000000;Reconocimiento de superficies;
+perfil12;96;11;22;1;7088,526;0,000000;0,000000;Reconocimiento de superficies;
+perfil5;40;12;12;1;5702,717;0,000000;0,000000;Reconocimiento de superficies;
+perfil6;48;14;14;1;6097,225;0,000000;0,000000;Reconocimiento de superficies;
+perfil7;56;10;16;1;6588,275;0,000000;0,000000;Reconocimiento de superficies;
+perfil8;64;7;14;1;7797,035;0,000000;0,000000;Reconocimiento de superficies;
+placa128;1024;7;7;1;7858,628;0,000890;0,000904;Perfil y operaciones;
+placa16;128;7;7;1;7858,628;0,057529;0,057641;Perfil y operaciones;Diferencia muestreada con el STL de 0.058 mm. Revisa las cotas.
+placa24;192;7;7;1;7858,628;0,025590;0,025664;Perfil y operaciones;
+placa32;256;7;7;1;7858,628;0,014391;0,014445;Perfil y operaciones;
+placa64;512;7;7;1;7858,628;0,003587;0,003613;Perfil y operaciones;
+placa8;64;7;14;1;7872,721;0,000000;0,000000;Reconocimiento de superficies;
+ranura15;3740;27;27;1;11624,736;0,003928;0,004184;Perfil y operaciones;
+ranura45;1276;27;27;1;11624,736;0,036989;0,037622;Perfil y operaciones;
+soporte15;3392;23;23;1;11940,135;0,003928;0,004184;Perfil y operaciones;
+soporte45;1152;23;23;1;11940,135;0,036989;0,037622;Perfil y operaciones;
+tubo12;96;26;26;1;27000,001;0,000000;0,000000;Reconocimiento de superficies;
+tubo128;1024;4;4;1;28274,333;0,005984;0,006023;Perfil y operaciones;
+tubo16;128;34;4;1;28274,334;0,383951;0,384285;Perfil y operaciones;Tubo circular inferido. Diferencia muestreada con el STL de 0.384 mm. Revisa las cotas.
+tubo18;144;8;4;1;28274,334;0,303542;0,303838;Perfil y operaciones;Tubo circular inferido. Diferencia muestreada con el STL de 0.304 mm. Revisa las cotas.
+tubo20;160;4;4;1;28274,333;0,245963;0,246227;Perfil y operaciones;Tubo circular inferido. Diferencia muestreada con el STL de 0.246 mm. Revisa las cotas.
+tubo24;192;4;4;1;28274,334;0,170880;0,171098;Perfil y operaciones;Tubo circular inferido. Diferencia muestreada con el STL de 0.171 mm. Revisa las cotas.
+tubo32;256;4;4;1;28274,334;0,096141;0,096303;Perfil y operaciones;Tubo circular inferido. Diferencia muestreada con el STL de 0.096 mm. Revisa las cotas.
+tubo64;512;4;4;1;28274,334;0,024010;0,024090;Perfil y operaciones;
+tubo8;64;48;18;1;25455,844;0,000000;0,000000;Reconocimiento de superficies;
+avellanado;688;Sin prueba C17;8;1;15803,127;0,007435;0,007423;Perfil y operaciones;
+chaflan;20;Sin prueba C17;10;1;15911,333;0,000000;0,000000;Perfil y operaciones;
+ciego;348;Sin prueba C17;8;1;15921,46;0,001636;0,001743;Perfil y operaciones;
+circular;2052;Sin prueba C17;12;1;15396,814;0,001309;0,001395;Perfil y operaciones;
+ejeX;4102;Sin prueba C17;12;1;15569,744;0,002815;0,002850;Perfil y operaciones;
+inclinado;4098;Sin prueba C17;12;1;15569,747;0,002815;0,002850;Perfil y operaciones;
+lineal;1032;Sin prueba C17;9;1;15528,761;0,001637;0,001744;Perfil y operaciones;
