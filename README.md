@@ -2,11 +2,15 @@
 
 G6 parte de C17. El objetivo de esta etapa es acelerar los cálculos conservando la geometría STEP. La última descarga anterior se conserva en [G5 Beta 2](https://github.com/cronos880-lang/Pruebas-GPT6.3/tree/5bd87c75e4f1f2faf8f418cd54d675e61215753f).
 
+[Paquete de desarrollo para Windows, Linux y macOS](https://github.com/cronos880-lang/Pruebas-GPT6.3/raw/refs/heads/desarrollo-g6/entrega/Conversor_GPT_G6_dev.zip) · [Pruebas de Windows y Chrome](https://github.com/cronos880-lang/Pruebas-GPT6.3/actions/runs/49647503592)
+
+El ZIP distribuido tiene el SHA-256 `1b4276dc02198a7f1878e251114bbfdf00f8ddac5519b6d9ebdd161d110542c2`
+
 ## Cambios del motor
 
 - El ajuste de superficies libres usa bases cúbicas explícitas y la banda de la matriz de Cholesky. El mapa armónico recorre solo los vecinos libres en cada iteración.
 - El ajuste de primitivas reutiliza las matrices de trabajo entre intentos.
-- Open CASCADE reutiliza la forma validada en la última ronda cuando coincide con la elegida. Si gana otra ronda o falla la escritura, vuelve a leer el STEP. Sigue comprobando la exportación final.
+- Open CASCADE reutiliza la forma validada en la última ronda cuando coincide con la elegida. Si gana otra ronda, vuelve a leer el STEP. Si la reescritura falla, conserva el original validado. Sigue comprobando la exportación final.
 - Los cambios se encuentran en `static/c17/`. La versión de referencia puede extraerse de la revisión anterior.
 
 Para generar el paquete local ejecuta `python tools/build_entrega.py G6_dev`.

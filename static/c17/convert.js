@@ -304,11 +304,12 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
   last.report.checkedVolume = last.check.volume;
   // STEP final escrito por el motor CAD (curvas de parámetros y costuras para otros CAD).
   onStatus('Escribiendo el STEP final…');
-  // Si ganó una ronda anterior, o falló la escritura rápida, releer como en C17.
+  // Si ganó una ronda anterior, releerla. Igual que en C17, si la reescritura
+  // no es válida, conservar el STEP original ya validado sin repetir el fallo.
   let final = null;
   if (!globalThis.process?.env?.NOREEXPORT) {
     if (cache.shape && cache.step === last.step) final = reexport(oc, last.step, cache.shape);
-    if (!final) final = reexport(factory ? await factory() : oc, last.step);
+    else final = reexport(factory ? await factory() : oc, last.step);
   }
   if (final) { last.step = final; last.report.reexported = true; }
   return { ...last, ...state };
