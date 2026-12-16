@@ -1,3 +1,5 @@
+import { recoverRings } from './rings.js';
+import { dist } from './fit.js';
 // Conversión completa: posiciones STL -> texto STEP con superficies analíticas.
 import { toBspline } from './freeform.js';
 import { buildMesh, components, dropFlatComponents, finishMesh } from './mesh.js';
@@ -67,7 +69,7 @@ function oddTori(mesh, seg) {
   return out;
 }
 
-function prepare(positions, scale, onStatus, tolFactor = 1) {
+function prepare(positions, scale, onStatus, tolFactor = 1, allowRings = true) {
   onStatus('Analizando la malla…');
   let mesh = buildMesh(positions, scale);
   if (!mesh.open && !mesh.nonManifold) mesh = dropFlatComponents(mesh);
@@ -101,7 +103,8 @@ function prepare(positions, scale, onStatus, tolFactor = 1) {
     for (const r of toBspline(mesh, seg, odd)) odd.delete(r);
     if (odd.size) demote(mesh, seg, odd);
   }
-  return { mesh, comp, seg };
+  const rings = allowRings ? recoverRings(mesh,seg) : 0;
+  return { mesh, comp, seg, rings };
 }
 
 function build(state, name, polyFaces) {
@@ -135,7 +138,48 @@ export function convert(positions, { scale = 1, name = 'pieza', onStatus = () =>
  */
 export async function convertValidated(positions, engine, options = {}) {
   // Primer intento: vértices llevados con decisión a la intersección exacta de sus caras.
-  const first = await attempt(positions, engine, options, 1e-9, 3);
+  let first;
+  try {
+    first = await attempt(positions, engine, options, 1e-9, 3);
+  } catch (error) {
+    if (!error.ringConversion) throw error;
+    first = await attempt(positions, engine, {...options,allowRings:false}, 1e-9, 3);
+  }
+  if (first.rings) {
+    if (!first.report.demoted && first.report.reexported && first.check.valid) {
+      first.report.rings = first.rings;
+      return first;
+    }
+    first = await attempt(positions, engine, {...options,allowRings:false}, 1e-9, 3);
+  }
+  // Segunda segmentación solo ante una holgura apreciable en un sólido
+  // analítico sin facetas de rescate. La primera solución sigue disponible.
+  if (!options.tolFactor && first.mesh.nt <= 50000 && !first.report.rounds &&
+      first.report.reexported && first.report.edgeDeviation > .05 &&
+      !first.report.demoted && !first.report.curves.poly && !first.report.types.bspline) {
+    try {
+      const next = await attempt(positions,engine,{...options,tolFactor:.75,maxRounds:1,
+        allowRings:false,trace:null,dump:null},1e-9,3);
+      if (betterFit(first,next)) {
+        next.report.refined = true;
+        return next;
+      }
+    } catch { /* Se mantiene el sólido validado. */ }
+  }
+  // En mallas muy facetadas con superficies libres probar un ajuste más
+  // fino antes de la segunda estrategia de movimiento de vértices.
+  const a=first.report;
+  if (!options.tolFactor && first.mesh.nt<=50000 && a.demoted && a.types.bspline &&
+      a.types.plane>a.faces/2 && a.edgeDeviation>.05 && a.reexported) {
+    try {
+      const finer=await attempt(positions,engine,{...options,tolFactor:.8,
+        allowRings:false,trace:null,dump:null},1e-9,3);
+      if (betterFit(first,finer,true)) {
+        finer.report.refined=true;
+        return finer;
+      }
+    } catch { /* Continuar con el segundo intento habitual. */ }
+  }
   // Si hubo que degradar caras, probar con vértices más cerca de la malla y quitando también
   // los puntos casi repetidos de los bordes poligonales, y quedarse con el mejor.
   if (!first.report.demoted || first.mesh.nt > 50000) return first;
@@ -145,10 +189,11 @@ export async function convertValidated(positions, engine, options = {}) {
   } catch { return first; }
 }
 
-async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus = () => {}, trace = null, maxRounds = Infinity, dump = null, tolFactor = 1, facetRegions = null } = {}, polyGap = 1e-9, move = 1) {
+async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus = () => {}, trace = null, maxRounds = Infinity, dump = null, tolFactor = 1, facetRegions = null, allowRings = true } = {}, polyGap = 1e-9, move = 1) {
   const factory = typeof engine === 'function' ? engine : null;
   let oc = factory ? await factory() : engine, fresh = true;
   const cache = {};
+  let hasRings = false;
   function release() {
     cache.shape?.delete();
     cache.shape = cache.step = null;
@@ -164,7 +209,8 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
     return r;
   };
   let mesh_ = { nt: 0 };
-  const state = prepare(positions, scale, onStatus, tolFactor); state.polyGap = polyGap; state.move = move; state.dense = new Set(); state.denseTried = new Set();
+  const state = prepare(positions, scale, onStatus, tolFactor, allowRings); state.polyGap = polyGap; state.move = move; state.dense = new Set(); state.denseTried = new Set();
+  hasRings = !!state.rings;
   const { mesh, seg } = state; mesh_ = mesh;
   // Solo para diagnóstico: pasar a facetas desde el principio las regiones indicadas.
   if (facetRegions) { const sel = new Set(); seg.prims.forEach((p, i) => { if (facetRegions(p, i)) sel.add(i); }); if (sel.size) demote(mesh, seg, sel); }
@@ -313,5 +359,38 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
   }
   if (final) { last.step = final; last.report.reexported = true; }
   return { ...last, ...state };
+  } catch(error) {
+    if (!hasRings) throw error;
+    throw Object.assign(new Error('No se pudo validar la banda circular.',{cause:error}),{ringConversion:true});
   } finally { release(); }
+}
+
+// Distancia a las superficies asignadas, antes de recortarlas. La prueba
+// independiente del STEP exportado también mide el contorno ya recortado.
+function residuals({mesh,seg}) {
+  const err = new Float64Array(mesh.nv);
+  for (let h=0;h<mesh.T.length;h++) {
+    const v=mesh.T[h], S=seg.prims[seg.reg[Math.floor(h/3)]].S;
+    err[v]=Math.max(err[v],Math.abs(dist(S,mesh.V.subarray(3*v,3*v+3))));
+  }
+  let sum=0, max=0;
+  for (const e of err) { sum+=e*e; max=Math.max(max,e); }
+  return {sum,max};
+}
+function betterFit(base,candidate,faceted=false) {
+  const a=base.report, b=candidate.report;
+  if (!candidate.check.valid || !b.reexported || b.freeform || b.types.bspline ||
+      b.faces>=a.faces || b.edgeDeviation>a.edgeDeviation ||
+      !(b.types.cylinder>(a.types.cylinder||0))) return false;
+  if (faceted) {
+    if (b.demoted>=a.demoted || (b.curves.poly||0)>=(a.curves.poly||0) ||
+        Math.abs(b.checkedVolume-a.volume)>Math.abs(a.checkedVolume-a.volume) ||
+        b.faces-b.types.plane<a.faces-a.types.plane) return false;
+  } else if (b.demoted || b.curves.poly || b.edgeDeviation>=a.edgeDeviation ||
+      Math.abs(b.checkedVolume-a.checkedVolume)>.0001*a.volume) return false;
+  for (const [k,n] of Object.entries(a.types)) {
+    if(k!=='plane' && k!=='bspline' && !(b.types[k]>=n))return false;
+  }
+  const old=residuals(base), updated=residuals(candidate);
+  return updated.max<old.max && updated.sum<old.sum;
 }

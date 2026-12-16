@@ -15,6 +15,8 @@ function summary(report) {
   if (report.repairs) text += ' Se reparó la malla antes de convertir.';
   if (report.freeform) text += ' Pieza con formas libres: se ha convertido con caras planas exactas (correcta, pero no editable como superficies).';
   else if (report.demoted) text += ' Algunas zonas se dejaron con caras planas.';
+  if(report.rings)text+=' Se reconstruyeron bandas cilíndricas. Comprueba los diámetros.';
+  if(report.refined)text+=' Se refinó el ajuste de las curvas.';
   const plan=report.operations;
   if(plan?.profile)text+=' Revolución de perfil.';
   if(plan?.finish)text+=' Acabado de '+plan.finish.kind+' de '+plan.finish.radius.toFixed(3)+' mm.';
