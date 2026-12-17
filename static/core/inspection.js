@@ -21,7 +21,7 @@ export function writeShape(oc,shape){
   }finally{pool.close();try{oc.FS.unlink('/rebuild.step')}catch{}}
 }
 const names={GeomAbs_Plane:'plane',GeomAbs_Cylinder:'cylinder',GeomAbs_Cone:'cone',GeomAbs_Torus:'torus',GeomAbs_Sphere:'sphere',GeomAbs_BSplineSurface:'bspline',GeomAbs_SurfaceOfExtrusion:'extrusion'};
-function readFinal(oc,text) {
+export function readFinal(oc,text) {
   const pool=scope(),hold=pool.keep;
   try{
     const reader=hold(new oc.STEPControl_Reader()),progress=hold(new oc.Message_ProgressRange());

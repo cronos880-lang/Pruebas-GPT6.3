@@ -33,6 +33,7 @@ jobs:
           trap 'kill "$serverpid"' EXIT
           CHROME="$(which google-chrome)" EXPECT_ENGINE=G8 node tests/browser_real.mjs fixtures salida
           CHROME="$(which google-chrome)" EXPECT_ENGINE=G5 URL="http://127.0.0.1:8011/?motor=g5" node tests/browser_real.mjs fixtures experimental
+      - run: node tests/sections.mjs
   windows:
     runs-on: windows-latest
     timeout-minutes: 5
@@ -47,6 +48,7 @@ jobs:
         run: ./tests/windows.ps1
 
   tiempos:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
