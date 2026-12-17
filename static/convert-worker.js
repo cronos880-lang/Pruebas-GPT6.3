@@ -52,6 +52,7 @@ function percentOf(status) {
 }
 const post = status => self.postMessage({ status, percent: percentOf(status) });
 
+let warm=null;
 self.onmessage = async ({ data }) => {
   try {
     const scale = { mm: 1, cm: 10, in: 25.4 }[data.units || 'mm']; if (!scale) throw new Error('Unidad no válida.');
@@ -60,10 +61,21 @@ self.onmessage = async ({ data }) => {
     post('Cargando el motor CAD (7 MB comprimidos)…');
     // El WebAssembly se compila una vez; cada motor nuevo reutiliza el módulo compilado.
     const [wasm,selected] = await Promise.all([data.wasm || loadWasm(),engineFor(positions.length/9,data.experimental===true)]);
-    const engine = () => initOpenCascade({ instantiateWasm: (imports, done) => { WebAssembly.instantiate(wasm, imports).then(i => done(i, wasm)); return {}; }, print: () => {}, printErr: () => {} });
+    const init = () => initOpenCascade({ instantiateWasm: (imports, done) => { WebAssembly.instantiate(wasm, imports).then(i => done(i, wasm)); return {}; }, print: () => {}, printErr: () => {} });
+    let instance=null,calls=0;
+    const engine=async()=>{
+      calls++;
+      const cached=warm;
+      warm=null;
+      instance=cached||await init();
+      return instance;
+    };
     const result = await selected.convert(positions, engine, { scale, name: data.name || 'pieza', onStatus: post, parallel });
     const bytes = new TextEncoder().encode(result.step);
-    self.postMessage({ result: bytes.buffer, summary: selected.name+" · "+summary(result.report), report: result.report }, [bytes.buffer]);
+    const reusable=selected.name==='G8' && calls===1 && result.report.audit?.ok &&
+      positions.length<=9*40000 && !result.report.rounds && !result.report.demoted;
+    warm=reusable?instance:null;
+    self.postMessage({ reusable, result: bytes.buffer, summary: selected.name+" · "+summary(result.report), report: result.report }, [bytes.buffer]);
   } catch (error) {
     self.postMessage({ error: typeof error === 'number' ? 'El motor CAD rechazó esta geometría.' : error.message || String(error) });
   }

@@ -106,7 +106,14 @@
 (function () {
   let currentFile = null;
   let importId = 0;
-  let compiledKernel;
+  let compiledKernel, idleWorker=null, idleTimer, uses=0;
+  function discardIdle(){
+    clearTimeout(idleTimer);
+    idleWorker?.terminate();
+    idleWorker=null;
+    uses=0;
+  }
+  window.addEventListener('pagehide',discardIdle);
   const experimental = new URLSearchParams(location.search).get('motor')==='g5';
   function preloadKernel(){
     if(!compiledKernel)compiledKernel=import('./static/wasm.js').then(m=>m.loadWasm()).catch(()=>{compiledKernel=null;return null});
@@ -372,7 +379,9 @@
       },500);
       const data=await new Promise((resolve,reject)=>{
         op.reject=reject;
-        op.worker=new Worker(new URL('./static/convert-worker.js',location.href),{type:'module'});
+        clearTimeout(idleTimer);
+        op.worker=idleWorker||new Worker(new URL('./static/convert-worker.js',location.href),{type:'module'});
+        idleWorker=null;
         op.worker.onmessage=({data})=>{
           if(data.status){op.phase=data.status.replace(/…$/,'');if(Number.isFinite(data.percent))op.percent=data.percent;}
           if(data.error)reject(Error(data.error));
@@ -382,6 +391,15 @@
         op.worker.postMessage({stl:buffer,wasm,experimental,units:'mm',name:chosenFile.name.replace(/\.stl$/i,'')},[buffer]);
       });
       if(op.cancelled || chosenFile!==currentFile)return;
+      // Reutilizar sólo tras una respuesta completa. Un fallo o cancelación
+      // siempre destruye el proceso y sus datos.
+      if(data.reusable && ++uses<10){
+        idleWorker=op.worker;
+        op.worker=null;
+        idleWorker.onmessage=null;
+        idleWorker.onerror=discardIdle;
+        idleTimer=setTimeout(discardIdle,60000);
+      }else uses=0;
       stepBlob=new Blob([data.result],{type:'application/step'});
       stepProfile=op.perfil;
       exportBtn.disabled=false;
