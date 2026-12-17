@@ -10,7 +10,7 @@ function arc(angles) {
     if(d>gap){gap=d;start=angles[i]}
   }
   const span=tau-gap;
-  if(!(span>1e-5 && span<Math.PI))return null;
+  if(!(span>1e-5 && span<1.2*Math.PI))return null;
   const margin=Math.min(.06,span*.15);
   start-=margin;
   const n=Math.ceil((span+2*margin)/(Math.PI/2)),step=(span+2*margin)/n;

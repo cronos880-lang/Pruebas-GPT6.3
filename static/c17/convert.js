@@ -1,3 +1,6 @@
+import {recoverChamfers} from "./chamfer.js";
+import {joinTriangles} from './quads.js';
+import {fairEdges} from './fair.js';
 import {planarRegions} from '../core/guard.js';
 import {direct} from './direct.js';
 import {recoverSkin} from './skin.js';
@@ -112,6 +115,7 @@ function prepare(positions, scale, onStatus, tolFactor = 1, allowRings = true, i
     for (const r of toBspline(mesh, seg, odd)) odd.delete(r);
     if (odd.size) demote(mesh, seg, odd);
   }
+  if(allowRings)recoverChamfers(mesh,seg);
   const skin=allowRings ? recoverSkin(mesh,seg) : 0;
   const rings = allowRings ? recoverRings(mesh,seg) : 0;
   return { mesh, comp, seg, rings, skin };
@@ -154,6 +158,21 @@ export async function convertValidated(positions, engine, options = {}) {
       if(result)return result;
     }catch(error){options.trace?.({directError:String(error)})}
     options={...options,input};
+    // Mallas reparadas con perfiles finos. Reducir el umbral de ajuste
+    // antes de que las pequeñas transiciones se absorban en una sola cara.
+    if(!options.tolFactor && !options.facetRegions && !options.dump){
+      const size=Array.from(input.max,(v,i)=>v-input.min[i]).sort((a,b)=>a-b);
+      let factor=1;
+      if(input.repairs?.split && input.nt<5000)factor=.87;
+      if(input.repairs?.collapsed && input.nt>50000 && size[2]>3*size[1])factor=.72;
+      if(factor!==1){
+        try{
+          const candidate=await attempt(positions,engine,{...options,tolFactor:factor},1e-9,3);
+          if(candidate.report.reexported && !candidate.report.freeform &&
+             !candidate.rings && !candidate.skin && candidate.report.audit.ok)return candidate;
+        }catch(error){options.trace?.({adjustmentError:String(error)})}
+      }
+    }
   }
   // Primer intento: vértices llevados con decisión a la intersección exacta de sus caras.
   let first;
@@ -371,12 +390,38 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
   onStatus('Escribiendo el STEP final…');
   // Si ganó una ronda anterior, releerla. Igual que en C17, si la reescritura
   // no es válida, conservar el STEP original ya validado sin repetir el fallo.
+  // La unión de facetas es opcional. Probar los bytes finales antes de
+  // sustituir el resultado anterior, evitando cambiar el estado compartido.
+  function revised(brep,kernel){
+    const report={...last.report};
+    const step=reexport(kernel,writeStep(brep,name),null,report);
+    const expected=brep.shells.filter(s=>s.faces.length&&!(s.parent>=0)).length;
+    if(!step||!report.audit?.ok||report.audit.solids!==expected)return null;
+    const {types,volume,area,faces}=report.audit;
+    if(Math.abs(volume/last.check.volume-1)>.02||Math.abs(area/last.check.area-1)>.02)return null;
+    Object.assign(report,{types,faces,checkedVolume:volume,reexported:true,joined:brep.joined||0});
+    return {...last,...state,step,brep,report};
+  }
+  const combined=!last.report.freeform && last.report.types.plane>=16 &&
+    last.report.faces<10000 && joinTriangles(last.brep);
+  if(combined){
+    try{
+      const result=revised(combined,factory?await factory():oc);
+      if(result)return result;
+    }catch(error){trace?.({joinError:String(error)})}
+  }
   let final = null;
   if (!globalThis.process?.env?.NOREEXPORT) {
     if (cache.shape && cache.step === last.step) final = reexport(oc, last.step, cache.shape,last.report);
     else final = reexport(factory ? await factory() : oc, last.step,null,last.report);
   }
   if(!final || !last.report.audit?.ok){
+    if(last.report.types.torus && last.report.curves.bspline){
+      try{
+        const result=revised(fairEdges(combined||last.brep,.008),factory?await factory():oc);
+        if(result){result.report.faired=true;return result}
+      }catch(error){trace?.({fairError:String(error)})}
+    }
     const original=auditText(factory?await factory():oc,last.step);
     if(!original.ok)throw Error('No se puede triangular el sólido completo. Caras sin malla: '+original.missing.length);
     last.report.audit=original;

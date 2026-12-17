@@ -4,7 +4,12 @@ export function auditShape(oc,shape,linear=.08,angular=.35){
   const pool=scope();
   try{
     let faces=0,solids=0,triangularPlanes=0;
-    const missing=[];
+    const missing=[],types={};
+    const props=pool.keep(new oc.GProp_GProps());
+    oc.BRepGProp.VolumePropertiesGK(shape,props,1e-5,true,true,false,false,false);
+    const volume=props.Mass();
+    oc.BRepGProp.SurfaceProperties(shape,props,1e-5,false);
+    const area=props.Mass();
     visit(oc,shape,'Solid',()=>solids++);
     const mesh=pool.keep(new oc.BRepMesh_IncrementalMesh(shape,linear,false,angular,false));
     visit(oc,shape,'Face',face=>{
@@ -15,15 +20,21 @@ export function auditShape(oc,shape,linear=.08,angular=.35){
         const tri=local.keep(oc.BRep_Tool.Triangulation(face,loc,0));
         if(!tri?.NbTriangles())missing.push(faces);
         const surf=local.keep(new oc.BRepAdaptor_Surface(face,true));
-        if(String(surf.GetType())==='GeomAbs_Plane'){
+        const type=String(surf.GetType()).replace(/^GeomAbs_/,'').replace(/Surface$/,'').toLowerCase();
+        types[type]=(types[type]||0)+1;
+        if(type==='plane'){
           let edges=0;
-          visit(oc,face,'Edge',()=>edges++);
+          visit(oc,face,'Edge',edge=>{
+            if(edges>=3){edges++;return}
+            const c=local.keep(new oc.BRepAdaptor_Curve(edge));
+            edges+=String(c.GetType())==='GeomAbs_Line'?1:4;
+          });
           if(edges===3)triangularPlanes++;
         }
       }finally{local.close()}
     });
-    return {faces,solids,missing,triangularPlanes,linear,angular,
-      ok:!!(solids&&faces&&mesh.IsDone()&&!missing.length)};
+    return {faces,solids,types,volume,area,missing,triangularPlanes,linear,angular,
+      ok:!!(volume>0&&area>0&&Number.isFinite(volume+area)&&solids&&faces&&mesh.IsDone()&&!missing.length)};
   }finally{pool.close()}
 }
 export function auditText(oc,text,linear,angular){

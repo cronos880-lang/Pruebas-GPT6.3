@@ -25,7 +25,7 @@ const report={};
 const final=reexport(oc,step,null,report);
 assert.ok(final && report.audit?.ok);
 assert.equal(report.audit.faces,5);
-assert.equal(report.audit.triangularPlanes,2);
+assert.equal(report.audit.triangularPlanes,0);
 const fine=auditText(oc,final,.035,.15);
 assert.ok(fine.ok && fine.faces===5);
 console.log('Sector toroidal reabierto',report.audit,fine);
@@ -63,3 +63,34 @@ assert.deepEqual(grid((i,j)=>.007*i*j),[128,1]);
 assert.deepEqual(grid((i,j)=>Math.abs(i-4)),[0,128]);
 assert.deepEqual(grid(()=>0),[0,128]);
 console.log('Disco curvo de 128 triángulos, pliegue y plano correctos');
+
+import {joinTriangles} from '../static/c17/quads.js';
+import {recoverChamfers} from '../static/c17/chamfer.js';
+const square={
+  vertices:[o,x,[1,1,0],y],
+  edges:[[0,1],[1,2],[2,3],[3,0],[2,0]].map(([v0,v1])=>({v0,v1,curve:{type:'line'}})),
+  faces:[face(plane(z),1,2,5),face(plane(z),-5,3,4)],shells:[{faces:[0,1]}]
+};
+const pair=joinTriangles(square);
+assert.equal(pair.joined,1);
+assert.equal(pair.shells[0].faces.length,1);
+assert.equal(pair.faces.find(f=>f.loops.length).loops[0].length,4);
+assert.equal(joinTriangles({...square,vertices:[o,x,[1,1,0],[0,1,1]]}),null);
+function bevel(radius){
+  const v=[],t=[];
+  for(const [h,r] of [[0,10],[3,radius],[4,9]]){
+    for(let i=0;i<32;i++){
+      const a=i*Math.PI/16;
+      v.push(r*Math.cos(a),r*Math.sin(a),h);
+      if(h===4)continue;
+      const j=v.length/3-1,k=i===31?j-31:j+1;
+      t.push(j,k,k+32,j,k+32,j+32);
+    }
+  }
+  const mesh=finishMesh(Float64Array.from(v),Uint32Array.from(t));
+  const seg={reg:new Int32Array(mesh.nt),prims:[{S}]};
+  recoverChamfers(mesh,seg);
+  return seg.prims.map(p=>p.S.type);
+}
+assert.deepEqual(bevel(10),['cylinder','cone']);
+assert.deepEqual(bevel(10.5),['torus']);

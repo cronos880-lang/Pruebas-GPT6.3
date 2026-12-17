@@ -6,9 +6,11 @@ Rama de trabajo independiente de G7. Se conserva el visor R21 y la conversión l
 
 - Reconstrucción de perfiles de revolución, tubos y cortes mediante operaciones CAD. Se miden distancias muestreadas en ambos sentidos, volumen, área y número de sólidos antes de aceptar la vía directa.
 - Agrupación de planos coplanarios para preservar polígonos y ajuste de discos suaves mediante B-splines. La prueba de 128 triángulos mide el agrupamiento antes de la exportación.
-- Los redondeos toroidales locales con un único contorno y extensión inferior a media vuelta en ambos parámetros utilizan una superficie racional acotada. Las bandas completas siguen otra ruta.
+- Los redondeos toroidales locales con un único contorno y extensión inferior a 216° en ambos parámetros utilizan una superficie racional acotada. Las bandas completas siguen otra ruta.
 - Al reabrir el STEP se comprueba que tenga sólidos y malla en todas las caras. Si la reescritura falla, se comprueba la salida anterior. Una conversión que tampoco supera esa prueba se detiene.
 - Se reutiliza una instancia del motor en series cortas tras conversiones pequeñas satisfactorias. Se libera al cancelar, fallar o tras un minuto inactiva.
+
+Se pueden unir dos triángulos vecinos en una superficie bilineal si sus normales y el contorno son compatibles. Se conservan las cuatro aristas exteriores. La unión puede cambiar el interior. Se comprueban el sólido reabierto, su volumen, su área y la triangulación de cada cara. Estas pruebas no garantizan la importación en otros núcleos CAD.
 
 G8 atiende mallas de hasta 400.000 triángulos. Por encima se mantiene la vía experimental G5 hasta un millón. Una malla ambigua puede representar un polígono o un cilindro. Conviene revisar las medidas y las advertencias. El STEP reconstruido no contiene el historial de diseño original.
 
