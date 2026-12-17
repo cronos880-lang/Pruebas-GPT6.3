@@ -44,3 +44,22 @@ for(let i=0;i<=20;i++)for(let j=0;j<=20;j++){
   }));
   assert.ok(Math.abs(Math.hypot(Math.hypot(p[0],p[1])/w-10,p[2]/w)-2)<1e-11);
 }
+
+import {recoverSkin} from '../static/c17/skin.js';
+import {finishMesh} from '../static/c17/mesh.js';
+function grid(fn){
+  const V=[],T=[];
+  for(let i=0;i<=8;i++)for(let j=0;j<=8;j++){
+    V.push(i,j,fn(i,j));
+    const a=9*i+j;
+    if(i<8&&j<8)T.push(a,a+9,a+1,a+1,a+9,a+10);
+  }
+  const mesh=finishMesh(Float64Array.from(V),Uint32Array.from(T));
+  const reg=Int32Array.from({length:mesh.nt},(_,i)=>i);
+  const seg={reg,prims:Array.from(reg,()=>({S:{type:'plane'}})),tol:.03};
+  return [recoverSkin(mesh,seg),new Set(reg).size];
+}
+assert.deepEqual(grid((i,j)=>.007*i*j),[128,1]);
+assert.deepEqual(grid((i,j)=>Math.abs(i-4)),[0,128]);
+assert.deepEqual(grid(()=>0),[0,128]);
+console.log('Disco curvo de 128 triángulos, pliegue y plano correctos');

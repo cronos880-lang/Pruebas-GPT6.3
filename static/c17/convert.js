@@ -1,3 +1,4 @@
+import {recoverSkin} from './skin.js';
 import {auditText} from './quality.js';
 import { recoverRings } from './rings.js';
 import { dist } from './fit.js';
@@ -104,8 +105,9 @@ function prepare(positions, scale, onStatus, tolFactor = 1, allowRings = true) {
     for (const r of toBspline(mesh, seg, odd)) odd.delete(r);
     if (odd.size) demote(mesh, seg, odd);
   }
+  const skin=allowRings ? recoverSkin(mesh,seg) : 0;
   const rings = allowRings ? recoverRings(mesh,seg) : 0;
-  return { mesh, comp, seg, rings };
+  return { mesh, comp, seg, rings, skin };
 }
 
 function build(state, name, polyFaces) {
@@ -146,9 +148,10 @@ export async function convertValidated(positions, engine, options = {}) {
     if (!error.ringConversion) throw error;
     first = await attempt(positions, engine, {...options,allowRings:false}, 1e-9, 3);
   }
-  if (first.rings) {
-    if (!first.report.demoted && first.report.reexported && first.check.valid) {
+  if (first.rings || first.skin) {
+    if ((!first.report.demoted || (first.skin && !first.rings && !first.report.freeform && !first.check.bad.size)) && first.report.reexported && first.check.valid) {
       first.report.rings = first.rings;
+      first.report.skinTriangles = first.skin;
       return first;
     }
     first = await attempt(positions, engine, {...options,allowRings:false}, 1e-9, 3);
@@ -211,7 +214,7 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
   };
   let mesh_ = { nt: 0 };
   const state = prepare(positions, scale, onStatus, tolFactor, allowRings); state.polyGap = polyGap; state.move = move; state.dense = new Set(); state.denseTried = new Set();
-  hasRings = !!state.rings;
+  hasRings = !!(state.rings||state.skin);
   const { mesh, seg } = state; mesh_ = mesh;
   // Solo para diagnóstico: pasar a facetas desde el principio las regiones indicadas.
   if (facetRegions) { const sel = new Set(); seg.prims.forEach((p, i) => { if (facetRegions(p, i)) sel.add(i); }); if (sel.size) demote(mesh, seg, sel); }
