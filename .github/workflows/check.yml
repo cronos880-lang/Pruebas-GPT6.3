@@ -18,6 +18,7 @@ jobs:
           node-version: '24'
       - run: node tools/unpack.mjs
       - run: node tests/compatibility.mjs
+      - run: node tests/g8.mjs
       - run: node tests/spline.mjs
       - run: node tests/rings.mjs
       - run: node tests/core_test.mjs

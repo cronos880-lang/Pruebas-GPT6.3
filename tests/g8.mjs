@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import init from '../static/vendor/replicad_single.js';
+import {writeStep} from '../static/c17/step.js';
+import {localTorus} from '../static/c17/local-torus.js';
+import {auditText} from '../static/c17/quality.js';
+import {reexport} from '../static/c17/validate.js';
+
+const oc=await init({wasmBinary:fs.readFileSync('static/vendor/replicad_single.wasm'),print:()=>{},printErr:()=>{}});
+const o=[0,0,0],x=[1,0,0],y=[0,1,0],z=[0,0,1],ny=[0,-1,0],nx=[-1,0,0];
+const S={type:'torus',c:o,a:z,R:10,r:2};
+const vertices=[[12,0,0],[0,12,0],[0,10,2],[10,0,2],[10,0,0],[0,10,0]];
+const arc=(v0,v1,c,a,x,r)=>({v0,v1,curve:{type:'circle',c,a,x,r}});
+const line=(v0,v1,d)=>({v0,v1,curve:{type:'line',p:vertices[v0],d}});
+const edges=[arc(0,1,o,z,x,12),arc(1,2,vertices[5],x,y,2),arc(3,2,[0,0,2],z,x,10),
+  arc(0,3,vertices[4],ny,x,2),arc(4,5,o,z,x,10),line(4,0,x),line(5,1,y),line(4,3,z),line(5,2,z)];
+const face=(S,...ids)=>({S,sign:1,loops:[ids.map(i=>({edge:Math.abs(i)-1,forward:i>0}))]});
+const plane=n=>({type:'plane',n,d:0});
+const faces=[face(S,1,2,-3,-4),face(plane([0,0,-1]),-1,-6,5,7),
+  face(plane(ny),6,4,-8),face(plane(nx),-2,-7,9),
+  {...face({type:'cylinder',p:o,a:z,r:10},-5,8,3,-9),sign:-1}];
+const step=writeStep({vertices,edges,faces,shells:[{faces:[0,1,2,3,4],parent:-1}]});
+assert.match(step,/RATIONAL_B_SPLINE_SURFACE/);
+const report={};
+const final=reexport(oc,step,null,report);
+assert.ok(final && report.audit?.ok);
+assert.equal(report.audit.faces,5);
+assert.equal(report.audit.triangularPlanes,2);
+const fine=auditText(oc,final,.035,.15);
+assert.ok(fine.ok && fine.faces===5);
+console.log('Sector toroidal reabierto',report.audit,fine);
+
+const point=(u,v)=>[(10+2*Math.cos(v))*Math.cos(u),(10+2*Math.cos(v))*Math.sin(u),2*Math.sin(v)];
+const ring=Array.from({length:25},(_,i)=>point(i*Math.PI/12,.3));
+assert.equal(localTorus(S,x,ring),null);
+const patch=localTorus(S,x,[point(3,3),point(-3,3),point(-3,-3),point(3,-3)]);
+assert.equal(patch.grid.length,3);
+const basis=t=>[(1-t)**2,2*t*(1-t),t*t];
+for(let i=0;i<=20;i++)for(let j=0;j<=20;j++){
+  const p=[0,0,0];let w=0;
+  patch.grid.forEach((row,k)=>row.forEach(({p:q,weight},l)=>{
+    const f=basis(i/20)[k]*basis(j/20)[l]*weight;
+    w+=f;q.forEach((d,h)=>p[h]+=d*f);
+  }));
+  assert.ok(Math.abs(Math.hypot(Math.hypot(p[0],p[1])/w-10,p[2]/w)-2)<1e-11);
+}
