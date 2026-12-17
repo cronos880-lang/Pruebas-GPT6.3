@@ -11,6 +11,7 @@ page.on('request',req=>{if(req.url().endsWith('replicad_single.wasm.gz'))wasmReq
 page.on('pageerror', e => errors.push(String(e)));
 page.on('dialog', d => d.accept(d.defaultValue()));
 await page.goto(process.env.URL || 'http://127.0.0.1:8011/');
+const times={};
 let ok = 0, total = 0;
 for (const f of fs.readdirSync(dir).filter(f => /\.stl$/i.test(f) && (!only || f.includes(only))).sort()) {
   total++;
@@ -19,7 +20,8 @@ for (const f of fs.readdirSync(dir).filter(f => /\.stl$/i.test(f) && (!only || f
   const t0 = Date.now();
   await page.locator('#convertBtn').click();
   await page.waitForFunction(() => !document.querySelector('#exportBtn').disabled || document.querySelector('#conversionProgress').dataset.state === 'failed', null, { timeout: 900000 });
-  const seconds = ((Date.now() - t0) / 1000).toFixed(1);
+  times[f]=Date.now()-t0;
+  const seconds = ((times[f]) / 1000).toFixed(1);
   const details = await page.locator('#details').innerText();
   const done = !(await page.locator('#exportBtn').isDisabled());
   if(done&&process.env.EXPECT_ENGINE&&!details.includes('· '+process.env.EXPECT_ENGINE+' ·'))throw Error('Motor incorrecto '+details);
@@ -31,6 +33,7 @@ for (const f of fs.readdirSync(dir).filter(f => /\.stl$/i.test(f) && (!only || f
   const toast = done ? '' : ' | ' + await page.locator('#error').innerText();
   console.log(`${done ? 'OK ' : 'MAL'} ${f.slice(0, 34).padEnd(34)} ${seconds}s  ${details}${toast}`);
 }
+if(process.env.TIMINGS)fs.writeFileSync(process.env.TIMINGS,JSON.stringify(times));
 if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
 console.log(`${ok}/${total} descargas; errores de página: ${errors.length ? errors.join('; ') : 'ninguno'}`);
 await browser.close();

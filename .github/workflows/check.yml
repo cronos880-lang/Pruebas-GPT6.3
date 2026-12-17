@@ -45,3 +45,27 @@ jobs:
       - run: python tools/build_entrega.py G8_dev
       - shell: powershell
         run: ./tests/windows.ps1
+
+  tiempos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 643a1d9af86840dcf990ceb64e0d89b490658952
+          path: referencia
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: |
+          npm install --ignore-scripts --no-save playwright@1.56.1
+          python3 -m http.server 8011 --bind 127.0.0.1 >/dev/null 2>&1 &
+          a=$!
+          python3 -m http.server 8012 --bind 127.0.0.1 --directory referencia >/dev/null 2>&1 &
+          b=$!
+          trap 'kill "$a" "$b"' EXIT
+          CHROME="$(which google-chrome)" node tests/timing.mjs
