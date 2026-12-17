@@ -111,3 +111,12 @@ function taperedWall(offset){
 }
 assert.equal(taperedWall(0),'cone');
 assert.equal(taperedWall(.4),'bspline');
+
+import {repairTrims} from '../static/c17/trim.js';
+const foldedEdge={vertices:[o,x],edges:[{v0:0,v1:1,curve:{type:'bspline',degree:3,
+  ctrl:[0,.8,1.1,1.3,1.5,.9,1].map(t=>[t,0,0]),mults:[4,3,4],knots:[0,1,2]}}],
+  faces:[face(plane(z),1),face(plane(y),-1)]};
+const straight=repairTrims(foldedEdge);
+assert.equal(straight.edges[0].curve.type,'line');
+assert.equal(foldedEdge.edges[0].curve.type,'bspline');
+assert.equal(repairTrims({...foldedEdge,faces:[face(plane(z),1),face(plane(z),-1)]}),null);

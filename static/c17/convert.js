@@ -1,3 +1,4 @@
+import {repairTrims} from './trim.js';
 import {recoverDraft} from './draft.js';
 import {recoverChamfers} from "./chamfer.js";
 import {joinTriangles} from './quads.js';
@@ -423,6 +424,13 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
         if(result){result.report.faired=true;return result}
       }catch(error){trace?.({fairError:String(error)})}
     }
+    try{
+      const trimmed=repairTrims(combined||last.brep);
+      if(trimmed){
+        const result=revised(trimmed,factory?await factory():oc);
+        if(result){result.report.repairedTrims=trimmed.fixed;return result}
+      }
+    }catch(error){trace?.({trimError:String(error)})}
     const original=auditText(factory?await factory():oc,last.step);
     if(!original.ok)throw Error('No se puede triangular el sólido completo. Caras sin malla: '+original.missing.length);
     last.report.audit=original;
