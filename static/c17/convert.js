@@ -1,3 +1,4 @@
+import {direct} from './direct.js';
 import {recoverSkin} from './skin.js';
 import {auditText} from './quality.js';
 import { recoverRings } from './rings.js';
@@ -71,9 +72,9 @@ function oddTori(mesh, seg) {
   return out;
 }
 
-function prepare(positions, scale, onStatus, tolFactor = 1, allowRings = true) {
+function prepare(positions, scale, onStatus, tolFactor = 1, allowRings = true, input = null) {
   onStatus('Analizando la malla…');
-  let mesh = buildMesh(positions, scale);
+  let mesh = input ?? buildMesh(positions, scale);
   if (!mesh.open && !mesh.nonManifold) mesh = dropFlatComponents(mesh);
   if (!mesh.nt) throw new Error('STL vacío o no válido.');
   if (mesh.open || mesh.nonManifold) throw new Error('Se requiere una malla cerrada. Repara el STL antes de convertir.');
@@ -140,6 +141,14 @@ export function convert(positions, { scale = 1, name = 'pieza', onStatus = () =>
  * porque leer STEP enormes agota o corrompe la memoria del motor.
  */
 export async function convertValidated(positions, engine, options = {}) {
+  if(typeof engine==='function' && positions.length>=9*32 && positions.length<=9*160000){
+    const input=buildMesh(positions,options.scale??1);
+    try{
+      const result=await direct(input,engine,options);
+      if(result)return result;
+    }catch(error){options.trace?.({directError:String(error)})}
+    options={...options,input};
+  }
   // Primer intento: vértices llevados con decisión a la intersección exacta de sus caras.
   let first;
   try {
@@ -193,7 +202,7 @@ export async function convertValidated(positions, engine, options = {}) {
   } catch { return first; }
 }
 
-async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus = () => {}, trace = null, maxRounds = Infinity, dump = null, tolFactor = 1, facetRegions = null, allowRings = true } = {}, polyGap = 1e-9, move = 1) {
+async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus = () => {}, trace = null, maxRounds = Infinity, dump = null, tolFactor = 1, facetRegions = null, allowRings = true, input = null } = {}, polyGap = 1e-9, move = 1) {
   const factory = typeof engine === 'function' ? engine : null;
   let oc = factory ? await factory() : engine, fresh = true;
   const cache = {};
@@ -213,7 +222,7 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
     return r;
   };
   let mesh_ = { nt: 0 };
-  const state = prepare(positions, scale, onStatus, tolFactor, allowRings); state.polyGap = polyGap; state.move = move; state.dense = new Set(); state.denseTried = new Set();
+  const state = prepare(positions, scale, onStatus, tolFactor, allowRings,input); state.polyGap = polyGap; state.move = move; state.dense = new Set(); state.denseTried = new Set();
   hasRings = !!(state.rings||state.skin);
   const { mesh, seg } = state; mesh_ = mesh;
   // Solo para diagnóstico: pasar a facetas desde el principio las regiones indicadas.

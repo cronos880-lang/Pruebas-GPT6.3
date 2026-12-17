@@ -107,7 +107,7 @@ export function parametrize(mesh, tris, corners = null) {
   // Bucles de borde.
   const nextOf = new Map(); let nb = 0;
   for (const t of tris) for (let k = 0; k < 3; k++) {
-    const h = t * 3 + k; if (inSet.has((adj[h] / 3) | 0)) continue;
+    const h = t * 3 + k; if (adj[h]>=0 && inSet.has((adj[h] / 3) | 0)) continue;
     const a = T[h], b = T[t * 3 + (k + 1) % 3]; if (nextOf.has(a)) return null; nextOf.set(a, b); nb++;
   }
   if (nb < 4) return null;
