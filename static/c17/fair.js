@@ -27,5 +27,5 @@ export function fairEdges(brep,tol=.015){
       edges[i]={...e,curve:{...c,ctrl,knots,mults}};changed.add(i);
     }
   }
-  return {...brep,edges};
+  return {...brep,edges,equator:true};
 }

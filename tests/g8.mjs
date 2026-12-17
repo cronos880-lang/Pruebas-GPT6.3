@@ -120,3 +120,18 @@ const straight=repairTrims(foldedEdge);
 assert.equal(straight.edges[0].curve.type,'line');
 assert.equal(foldedEdge.edges[0].curve.type,'bspline');
 assert.equal(repairTrims({...foldedEdge,faces:[face(plane(z),1),face(plane(z),-1)]}),null);
+
+// Octante esférico. Los polos y la costura no deben impedir que se
+// triangule el parche ni cambiar su volumen al reabrir el sólido.
+const octant={
+  vertices:[x,y,z,o],
+  edges:[arc(0,1,o,z,x,1),arc(1,2,o,x,y,1),arc(2,0,o,y,z,1),
+    ...[x,y,z].map((d,i)=>({v0:3,v1:i,curve:{type:'line',p:o,d}}))],
+  faces:[face({type:'sphere',c:o,r:1},1,2,3),face(plane([0,0,-1]),5,-1,-4),
+    face(plane(nx),6,-2,-5),face(plane(ny),4,-3,-6)],
+  shells:[{faces:[0,1,2,3],parent:-1}],equator:true
+};
+const octantStep=writeStep(octant);
+assert.notEqual(octantStep,writeStep({...octant,equator:false}));
+const ball=auditText(oc,octantStep,.035,.15);
+assert.ok(ball.ok&&ball.faces===4&&Math.abs(ball.volume-Math.PI/6)<1e-5);

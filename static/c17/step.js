@@ -135,6 +135,9 @@ export function writeStep(brep, name = 'pieza', uncertainty = 1e-6, options = {}
             for (const p of pts) { const d = sub(p, o); for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) M3[i][j] += d[i] * d[j]; }
             a = eigSym3(M3).vectors[0];
           }
+          // En un casquete pequeño situar los polos fuera de la zona recortada.
+          if(brep.equator && f.loops.length===1 && lm>.65*pts.length &&
+             pts.every(p=>dot(p,a)>.18*Math.hypot(...p)))a=perp(a);
           x = perp(a);
           const g = seamGap(S.c, a, f); if (g) x = g;
         }
