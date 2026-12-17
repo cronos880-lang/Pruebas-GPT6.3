@@ -1,3 +1,4 @@
+import {planarRegions} from '../core/guard.js';
 import {direct} from './direct.js';
 import {recoverSkin} from './skin.js';
 import {auditText} from './quality.js';
@@ -87,6 +88,11 @@ function prepare(positions, scale, onStatus, tolFactor = 1, allowRings = true, i
   if (!(mesh.volume > 1e-9 * mesh.diag ** 3)) throw new Error('El STL no encierra un volumen válido.');
   const comp = components(mesh);
   onStatus('Reconociendo superficies…');
+  // Conservar los polígonos gruesos. Un tubo de pocos lados puede ser
+  // intencional y redondearlo puede desplazar las paredes varias décimas.
+  const flat=planarRegions(mesh,defaultTolerance(mesh),32,18);
+  if(flat && flat.prims.every(Boolean) && flat.prims.length*2<=mesh.nt)
+    return {mesh,comp,seg:flat,rings:0,skin:0};
   const seg = segment(mesh, tolFactor !== 1 ? { tol: Math.min(0.06, defaultTolerance(mesh) * tolFactor) } : {});
   if (!globalThis.process?.env?.NORECOVER) recoverFacets(mesh, seg);
   mergeSameSurfaces(mesh, seg);

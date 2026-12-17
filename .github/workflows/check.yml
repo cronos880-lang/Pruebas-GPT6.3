@@ -61,6 +61,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - run: node tools/unpack.mjs
+      - run: FIXTURES=fixtures node tests/g5.mjs
       - run: |
           npm install --ignore-scripts --no-save playwright@1.56.1
           python3 -m http.server 8011 --bind 127.0.0.1 >/dev/null 2>&1 &

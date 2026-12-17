@@ -57,11 +57,11 @@ export function preserveCorners(mesh,seg){
 
 // Para STL densos de piezas prismáticas, crecer los planos por adyacencia,
 // sin pasar por el ajuste no lineal de curvas. Una transición suave cancela la vía rápida.
-export function planarRegions(mesh,originTol){
-  if(mesh.nt<5000)return null;
+export function planarRegions(mesh,originTol,minTriangles=5000,angle=28){
+  if(mesh.nt<minTriangles)return null;
   const {nt,N,adj,V,T}=mesh;
   const reg=new Int32Array(nt).fill(-1),queue=new Int32Array(nt),prims=[];
-  const gate=Math.cos(28*Math.PI/180);
+  const gate=Math.cos(angle*Math.PI/180);
   for(let t=0;t<nt;t++){
     if(reg[t]>=0)continue;
     if(prims.length>=512)return null;
