@@ -55,7 +55,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 643a1d9af86840dcf990ceb64e0d89b490658952
+          ref: 5bd87c75e4f1f2faf8f418cd54d675e61215753f
           path: referencia
           persist-credentials: false
       - uses: actions/setup-node@v4
