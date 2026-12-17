@@ -52,16 +52,21 @@ export function validate(oc, stepText, brep, regionArea, ref = null, cache = nul
     const got = new Float64Array(brep.faces.length), seen = new Uint8Array(brep.faces.length);
     // Aristas libres: las que solo usa una cara indican que la envolvente no cierra.
     edgeUse = new Map(); // hash -> [{ edge, count, faces }]
-    const useEdge = (edge, faceIndex, reversedFace) => {
+    const useEdge = (edge, faceIndex, votes) => {
       const asEdge = oc.TopoDS.Edge(edge), degenerated = oc.BRep_Tool.Degenerated(asEdge); asEdge.delete();
-      if (degenerated) { edge.delete(); return; }
       const ends = []; const ev = new oc.TopExp_Explorer(edge, E.TopAbs_VERTEX, E.TopAbs_SHAPE);
       for (; ev.More(); ev.Next()) { const cur = ev.Current(), vert = oc.TopoDS.Vertex(cur), p = oc.BRep_Tool.Pnt(vert); ends.push(key([p.X(), p.Y(), p.Z()])); p.delete(); vert.delete(); cur.delete(); }
       ev.delete();
+      // Los extremos visitados ya contienen los votos de la cara. Las
+      // aristas degeneradas también votan, pero no cuentan como libres.
+      for(const end of ends){
+        const set=vertexFaces.get(end);
+        if(set)for(const i of set)votes.set(i,(votes.get(i)||0)+1);
+      }
+      if (degenerated) { edge.delete(); return; }
       const h = ends.sort().join('|'); let list = edgeUse.get(h); if (!list) edgeUse.set(h, list = []);
-      const o = edge.Orientation().value; void reversedFace;
-      for (const item of list) if (item.edge.IsSame(edge)) { item.count++; item.faces.add(faceIndex); item.orients.push(o); edge.delete(); return; }
-      list.push({ edge, count: 1, faces: new Set([faceIndex]), orients: [o] });
+      for (const item of list) if (item.edge.IsSame(edge)) { item.count++; item.faces.add(faceIndex); edge.delete(); return; }
+      list.push({ edge, count: 1, faces: new Set([faceIndex]) });
     };
     const faceRegion = [];
     let slack0 = 0.02; for (const a of regionArea) slack0 += 5e-4 * a;
@@ -77,17 +82,9 @@ export function validate(oc, stepText, brep, regionArea, ref = null, cache = nul
         try { ok = fc.IsValid(); } finally { fc.delete(); }
       }
       const ee = new oc.TopExp_Explorer(face, E.TopAbs_EDGE, E.TopAbs_SHAPE);
-      const rev = face.Orientation().value === 1;
-      for (; ee.More(); ee.Next()) useEdge(ee.Current(), index, rev);
+      const votes = new Map();
+      for (; ee.More(); ee.Next()) useEdge(ee.Current(), index, votes);
       ee.delete();
-      const votes = new Map(); let nv = 0;
-      const vx = new oc.TopExp_Explorer(face, E.TopAbs_VERTEX, E.TopAbs_SHAPE);
-      for (; vx.More(); vx.Next()) {
-        const cur = vx.Current(), vert = oc.TopoDS.Vertex(cur), p = oc.BRep_Tool.Pnt(vert); vert.delete(); cur.delete(); nv++;
-        const set = vertexFaces.get(key([p.X(), p.Y(), p.Z()])); p.delete();
-        if (set) for (const i of set) votes.set(i, (votes.get(i) || 0) + 1);
-      }
-      vx.delete();
       let best = -1, score = 0, tie = false;
       for (const [i, c] of votes) { if (c > score) { best = i; score = c; tie = false; } else if (c === score) tie = true; }
       if (tie) {

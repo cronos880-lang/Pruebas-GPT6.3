@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import init from '../static/vendor/replicad_single.js';
+import {revolve} from '../tools/synth.mjs';
+import {convertValidated} from '../static/c17/convert.js';
+import {auditText} from '../static/c17/quality.js';
+import {readFinal} from '../static/core/inspection.js';
+import {compareSections} from '../tools/sections.mjs';
+
+const wasmBinary=fs.readFileSync('static/vendor/replicad_single.wasm');
+const engine=()=>init({wasmBinary,print:()=>{},printErr:()=>{}});
+// Perfil hueco sintético con transiciones cónicas y extremos cilíndricos.
+const profile=[[9,0],[9,12],[44,56],[44,60],[42,60],[42,56],[7,12],[7,0],[9,0]];
+const input=Float32Array.from(revolve(profile,5000).map(([a,b,c])=>[a,c,b]).flat(2));
+const start=performance.now();
+const result=await convertValidated(input,engine,{trace:x=>console.log(JSON.stringify(x))});
+const ms=Math.round(performance.now()-start);
+const {report,mesh,step}=result;
+console.log('Perfil hueco',ms,report.triangles,report.faces,report.types,report.deviation?.max);
+assert.equal(report.triangles,80000);
+assert.equal(report.types.cone,2);
+assert.equal(report.types.cylinder,4);
+assert.equal(report.faces,8);
+const oc=await engine();
+const fine=auditText(oc,step,.035,.15);
+assert.ok(fine.ok&&fine.triangularPlanes===0);
+const {cad}=readFinal(oc,step);
+const sections=compareSections(mesh,cad);
+console.log('Secciones de perfil',sections);
+assert.equal(sections.layers,750);
+assert.equal(sections.changed+sections.broken,0);
