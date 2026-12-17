@@ -7,7 +7,7 @@ import {convertValidated as experimental} from '../static/core/convert.js';
 import init from '../static/vendor/replicad_single.js';
 import {boss,revolve} from '../tools/synth.mjs';
 
-for (const n of [1,128,400000])assert.equal(route(n),'G7');
+for (const n of [1,128,400000])assert.equal(route(n),'G8');
 for (const n of [400001,1000000])assert.equal(route(n),'G5');
 for (const n of [-1,0,1.5,NaN,1000001])assert.throws(()=>route(n));
 assert.equal((await engineFor(100,true)).convert,experimental);
@@ -23,3 +23,6 @@ assert.ok(result.report.types.torus>=1);
 assert.ok(result.step.includes('CYLINDRICAL_SURFACE'));
 assert.ok(!result.step.includes('G5_RECIPE_V1'));
 console.log('Compatibilidad, selección y conservación de cilindros y redondeos correctas');
+
+assert.ok(result.report.audit.ok);
+console.log(result.report.audit);

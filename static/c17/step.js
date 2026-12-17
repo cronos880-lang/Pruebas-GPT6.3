@@ -1,3 +1,4 @@
+import {localTorus} from './local-torus.js';
 // Escritura de STEP (AP214) con caras analíticas a partir del B-rep.
 import { perp, dot, sub, mul, add, cross, unit, eigSym3 } from './fit.js';
 
@@ -141,6 +142,16 @@ export function writeStep(brep, name = 'pieza', uncertainty = 1e-6, options = {}
       }
       case 'torus': {
         const x = seamDir(S.c, S.a, f);
+        if (f.loops.length===1 && S.r<.98*S.R) {
+          const points=f.loops[0].flatMap(ref=>edgeSamples(brep.edges[ref.edge]));
+          const patch=localTorus(S,x,points);
+          if(patch){
+            const {grid,u,v}=patch;
+            const rows=fn=>grid.map(row=>'('+row.map(fn).join(',')+')').join(',');
+            const poles=rows(q=>'#'+pt(q.p)),weights=rows(q=>num(q.weight));
+            return add_(`(BOUNDED_SURFACE() B_SPLINE_SURFACE(2,2,(${poles}),.UNSPECIFIED.,.F.,.F.,.F.) B_SPLINE_SURFACE_WITH_KNOTS((${u.mult}),(${v.mult}),(${u.knots.map(num)}),(${v.knots.map(num)}),.UNSPECIFIED.) GEOMETRIC_REPRESENTATION_ITEM() RATIONAL_B_SPLINE_SURFACE((${weights})) REPRESENTATION_ITEM('') SURFACE())`);
+          }
+        }
         if (S.r > (Number(globalThis.process?.env?.SPINDLEK) || 0.98) * S.R && !globalThis.process?.env?.NOSPINDLE) { const rev = spindle(S, x, f); if (rev) return rev; }
         return add_(`TOROIDAL_SURFACE('',#${axis2(S.c, S.a, x)},${num(S.R)},${num(S.r)})`);
       }

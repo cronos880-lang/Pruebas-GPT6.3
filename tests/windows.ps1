@@ -1,7 +1,7 @@
 # Arranca el BAT distribuido, comprueba los ficheros web y detiene solo su proceso.
 $ErrorActionPreference = 'Stop'
-Expand-Archive -LiteralPath 'entrega/Conversor_GPT_G7_dev.zip' -DestinationPath 'prueba local'
-$dir = (Resolve-Path 'prueba local/Conversor_GPT_G7_dev').Path
+Expand-Archive -LiteralPath 'entrega/Conversor_GPT_G8_dev.zip' -DestinationPath 'prueba local'
+$dir = (Resolve-Path 'prueba local/Conversor_GPT_G8_dev').Path
 $server = Start-Process -FilePath 'cmd.exe' -WorkingDirectory $dir -ArgumentList '/c Iniciar_Conversor.bat' -PassThru
 try {
     for ($i=0; $i -lt 24; $i++) {
@@ -9,10 +9,10 @@ try {
         if ($server.HasExited) { throw 'El iniciador se cerró antes de tiempo.' }
         try {
             $resp = Invoke-WebRequest -UseBasicParsing -Uri 'http://localhost:8765/' -TimeoutSec 2
-            if ($resp.Content -match 'G7 desarrollo') { break }
+            if ($resp.Content -match 'G8 desarrollo') { break }
         } catch { continue }
     }
-    if ($resp.Content -notmatch 'G7 desarrollo') { throw 'No se pudo leer la aplicación local.' }
+    if ($resp.Content -notmatch 'G8 desarrollo') { throw 'No se pudo leer la aplicación local.' }
     $manifest = Get-Content -Raw -LiteralPath (Join-Path $dir 'VERSION.json') | ConvertFrom-Json
     foreach ($prop in $manifest.archivos.PSObject.Properties) {
         $path = $prop.Name.Substring(4)

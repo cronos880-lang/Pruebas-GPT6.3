@@ -1,3 +1,4 @@
+import {auditText} from './quality.js';
 import { recoverRings } from './rings.js';
 import { dist } from './fit.js';
 // Conversión completa: posiciones STL -> texto STEP con superficies analíticas.
@@ -354,8 +355,14 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
   // no es válida, conservar el STEP original ya validado sin repetir el fallo.
   let final = null;
   if (!globalThis.process?.env?.NOREEXPORT) {
-    if (cache.shape && cache.step === last.step) final = reexport(oc, last.step, cache.shape);
-    else final = reexport(factory ? await factory() : oc, last.step);
+    if (cache.shape && cache.step === last.step) final = reexport(oc, last.step, cache.shape,last.report);
+    else final = reexport(factory ? await factory() : oc, last.step,null,last.report);
+  }
+  if(!final || !last.report.audit?.ok){
+    const original=auditText(factory?await factory():oc,last.step);
+    if(!original.ok)throw Error('No se puede triangular el sólido completo. Caras sin malla: '+original.missing.length);
+    last.report.audit=original;
+    final=null;
   }
   if (final) { last.step = final; last.report.reexported = true; }
   return { ...last, ...state };

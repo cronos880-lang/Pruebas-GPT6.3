@@ -1,3 +1,4 @@
+import {auditShape} from './quality.js';
 // Validación del STEP con Open CASCADE (WebAssembly): solidez, volumen y caras defectuosas.
 
 const PLAIN = !!globalThis.process?.env?.PLAINGPROP;
@@ -157,7 +158,7 @@ export function validate(oc, stepText, brep, regionArea, ref = null, cache = nul
  * otros CAD (Parasolid/Onshape) necesitan para interpretar bien el contorno de esas caras.
  * Devuelve el texto nuevo o null si falla.
  */
-export function reexport(oc, stepText, validated = null) {
+export function reexport(oc, stepText, validated = null, report = null) {
   const done = oc.IFSelect_ReturnStatus.IFSelect_RetDone;
   const reader = new oc.STEPControl_Reader(), writer = new oc.STEPControl_Writer(), progress = new oc.Message_ProgressRange();
   try {
@@ -177,7 +178,8 @@ export function reexport(oc, stepText, validated = null) {
     try {
       if (back.ReadFile('/final_out.step') !== done || !back.TransferRoots(progress)) return null;
       const s2 = back.OneShape(), check = new oc.BRepCheck_Analyzer(s2, true, false, false), valid = check.IsValid();
-      check.delete(); s2.delete();
+      try { if(valid && report) report.audit=auditShape(oc,s2); }
+      finally {check.delete(); s2.delete();}
       if (!valid) return null;
     } finally { back.delete(); }
     return oc.FS.readFile('/final_out.step', { encoding: 'utf8' });

@@ -1,7 +1,7 @@
 name: Comprobar el motor y la descarga en navegador
 on:
   push:
-    branches: [main, desarrollo-g7]
+    branches: [main, desarrollo-g8]
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,12 +25,12 @@ jobs:
       - name: Verificar la exportación desde Chrome
         run: |
           npm install --ignore-scripts --no-save playwright@1.56.1
-          python3 tools/build_entrega.py G7_dev
-          unzip -q entrega/Conversor_GPT_G7_dev.zip
-          python3 -m http.server 8011 --bind 127.0.0.1 --directory Conversor_GPT_G7_dev/app &
+          python3 tools/build_entrega.py G8_dev
+          unzip -q entrega/Conversor_GPT_G8_dev.zip
+          python3 -m http.server 8011 --bind 127.0.0.1 --directory Conversor_GPT_G8_dev/app &
           serverpid=$!
           trap 'kill "$serverpid"' EXIT
-          CHROME="$(which google-chrome)" EXPECT_ENGINE=G7 node tests/browser_real.mjs fixtures salida
+          CHROME="$(which google-chrome)" EXPECT_ENGINE=G8 node tests/browser_real.mjs fixtures salida
           CHROME="$(which google-chrome)" EXPECT_ENGINE=G5 URL="http://127.0.0.1:8011/?motor=g5" node tests/browser_real.mjs fixtures experimental
   windows:
     runs-on: windows-latest
@@ -41,6 +41,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: python tools/build_entrega.py G7_dev
+      - run: python tools/build_entrega.py G8_dev
       - shell: powershell
         run: ./tests/windows.ps1

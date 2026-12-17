@@ -2,10 +2,10 @@
 export function route(triangles, experimental=false) {
   if(!Number.isInteger(triangles)||triangles<1||triangles>1000000)throw Error('STL vacío, inválido o superior a un millón de triángulos.');
   if(triangles>400000||experimental)return 'G5';
-  return 'G7';
+  return 'G8';
 }
 export async function engineFor(triangles,experimental){
   const name=route(triangles,experimental);
-  const api=name==='G7'?await import('./c17/convert.js'):await import('./core/convert.js');
+  const api=name==='G8'?await import('./c17/convert.js'):await import('./core/convert.js');
   return {name,convert:api.convertValidated};
 }
