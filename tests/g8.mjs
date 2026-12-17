@@ -94,3 +94,20 @@ function bevel(radius){
 }
 assert.deepEqual(bevel(10),['cylinder','cone']);
 assert.deepEqual(bevel(10.5),['torus']);
+
+import {recoverDraft} from '../static/c17/draft.js';
+function taperedWall(offset){
+  const pt=(r,h,t)=>[r*Math.cos(t),r*Math.sin(t),h];
+  const vertices=[pt(50,0,0),pt(50,0,.7),pt(50.2,2,.7),pt(50.2,2,0)];
+  const edges=[[0,1],[1,2],[2,3],[3,0]].map(([v0,v1],i)=>({v0,v1,
+    curve:i%2?{type:'line'}:{type:'circle',c:[0,0,i],x,a:z,r:50+i*.1,sweep:.7}}));
+  const S={type:'bspline',degree:3};
+  const faces=[{...face(S,1,2,3,4),region:0}];
+  const samples=Array.from({length:12},(_,i)=>pt(50.1+(i===5?offset:0),1,i*.06));
+  const mesh={V:Float64Array.from(samples.flat()),T:Uint32Array.from({length:36},(_,i)=>i%12),nt:12};
+  const result=recoverDraft({faces,vertices,edges},mesh,{prims:[{S}],reg:new Int32Array(12)});
+  assert.equal(faces[0].S.type,'bspline');
+  return result.faces[0].S.type;
+}
+assert.equal(taperedWall(0),'cone');
+assert.equal(taperedWall(.4),'bspline');

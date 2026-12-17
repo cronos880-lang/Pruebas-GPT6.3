@@ -1,3 +1,4 @@
+import {recoverDraft} from './draft.js';
 import {recoverChamfers} from "./chamfer.js";
 import {joinTriangles} from './quads.js';
 import {fairEdges} from './fair.js';
@@ -418,7 +419,7 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
   if(!final || !last.report.audit?.ok){
     if(last.report.types.torus && last.report.curves.bspline){
       try{
-        const result=revised(fairEdges(combined||last.brep,.008),factory?await factory():oc);
+        const result=revised(recoverDraft(fairEdges(combined||last.brep,.008),mesh,seg),factory?await factory():oc);
         if(result){result.report.faired=true;return result}
       }catch(error){trace?.({fairError:String(error)})}
     }
