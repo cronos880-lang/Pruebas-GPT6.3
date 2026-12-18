@@ -180,10 +180,10 @@ export async function convertValidated(positions, engine, options = {}) {
   // Primer intento: vértices llevados con decisión a la intersección exacta de sus caras.
   let first;
   try {
-    first = await attempt(positions, engine, options, 1e-9, 3);
+    first = await attempt(positions, engine, {...options,refineFirst:!options.tolFactor}, 1e-9, 3);
   } catch (error) {
     if (!error.ringConversion) throw error;
-    first = await attempt(positions, engine, {...options,allowRings:false}, 1e-9, 3);
+    first = await attempt(positions, engine, {...options,allowRings:false,refineFirst:!options.tolFactor}, 1e-9, 3);
   }
   if (first.rings || first.skin) {
     if ((!first.report.demoted || (first.skin && !first.rings && !first.report.freeform && !first.check.bad.size)) && first.report.reexported && first.check.valid) {
@@ -191,21 +191,7 @@ export async function convertValidated(positions, engine, options = {}) {
       first.report.skinTriangles = first.skin;
       return first;
     }
-    first = await attempt(positions, engine, {...options,allowRings:false}, 1e-9, 3);
-  }
-  // Segunda segmentación solo ante una holgura apreciable en un sólido
-  // analítico sin facetas de rescate. La primera solución sigue disponible.
-  if (!options.tolFactor && first.mesh.nt <= 50000 && !first.report.rounds &&
-      first.report.reexported && first.report.edgeDeviation > .05 &&
-      !first.report.demoted && !first.report.curves.poly && !first.report.types.bspline) {
-    try {
-      const next = await attempt(positions,engine,{...options,tolFactor:.75,maxRounds:1,
-        allowRings:false,trace:null,dump:null},1e-9,3);
-      if (betterFit(first,next)) {
-        next.report.refined = true;
-        return next;
-      }
-    } catch { /* Se mantiene el sólido validado. */ }
+    first = await attempt(positions, engine, {...options,allowRings:false,refineFirst:!options.tolFactor}, 1e-9, 3);
   }
   // En mallas muy facetadas con superficies libres probar un ajuste más
   // fino antes de la segunda estrategia de movimiento de vértices.
@@ -230,7 +216,7 @@ export async function convertValidated(positions, engine, options = {}) {
   } catch { return first; }
 }
 
-async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus = () => {}, trace = null, maxRounds = Infinity, dump = null, tolFactor = 1, facetRegions = null, allowRings = true, input = null, onVerifiedExport = null } = {}, polyGap = 1e-9, move = 1) {
+async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus = () => {}, trace = null, maxRounds = Infinity, dump = null, tolFactor = 1, facetRegions = null, allowRings = true, input = null, onVerifiedExport = null, refineFirst = false } = {}, polyGap = 1e-9, move = 1) {
   const factory = typeof engine === 'function' ? engine : null;
   let oc = factory ? await factory() : engine, fresh = true;
   const cache = {};
@@ -389,6 +375,21 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
   if (freeform && last !== fallbackGood) last.report.freeform = true;
   if (mesh.repairs) last.report.repairs = mesh.repairs;
   last.report.checkedVolume = last.check.volume;
+  // Comparar el ajuste con el sólido ya validado antes de reescribirlo.
+  // El candidato se exporta y se audita por completo. Si no gana, la
+  // primera forma sigue disponible en su propia instancia del motor.
+  if(refineFirst&&factory&&!hasRings&&!facetRegions&&!dump&&mesh.nt<=50000&&
+     !rounds&&!demoted&&!last.report.freeform&&last.report.edgeDeviation>.05&&
+     !last.report.curves.poly&&!last.report.types.bspline){
+    try{
+      const next=await attempt(positions,engine,{scale,name,onStatus,input,onVerifiedExport,
+        tolFactor:.75,maxRounds:1,allowRings:false},1e-9,3);
+      if(betterFit({...last,...state},next)){
+        next.report.refined=true;
+        return next;
+      }
+    }catch(error){trace?.({refinementError:String(error)})}
+  }
   // STEP final escrito por el motor CAD (curvas de parámetros y costuras para otros CAD).
   onStatus('Escribiendo el STEP final…');
   // Si ganó una ronda anterior, releerla. Igual que en C17, si la reescritura
@@ -444,7 +445,8 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
   if(!combined&&cache.shape&&cache.step===last.step&&last.report.curves.bspline&&
       last.report.types.extrusion){
     try{
-      const missing=missingMesh(oc,cache.shape);
+      const fine=last.report.curves.poly && !last.report.types.bspline && !last.report.types.torus;
+      const missing=fine ? missingMesh(oc,cache.shape,.035,.15) : missingMesh(oc,cache.shape);
       trace?.({missingBeforeExport:missing});
       if(missing&&last.report.types.torus){
         const trimmed=repairTrims(last.brep);
@@ -454,7 +456,13 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
         }
       }else if(missing){
         const result=await recover();
-        if(result)return result;
+        if(result&&fine){
+          const audit=auditText(factory?await factory():oc,result.step,.035,.15);
+          if(audit.ok&&audit.solids===result.report.audit.solids){
+            result.report.fineAudit=audit;
+            return result;
+          }
+        }else if(result)return result;
       }
     }catch(error){trace?.({preflightError:String(error)})}
   }

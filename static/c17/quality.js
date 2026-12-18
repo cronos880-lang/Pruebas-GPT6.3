@@ -52,10 +52,10 @@ export function auditText(oc,text,linear,angular){
 }
 
 // Sonda sobre el sólido ya leído. La auditoría final sigue leyendo el STEP.
-export function missingMesh(oc,shape){
+export function missingMesh(oc,shape,linear=.08,angular=.35){
   const pool=scope();
   try{
-    pool.keep(new oc.BRepMesh_IncrementalMesh(shape,.08,false,.35,false));
+    pool.keep(new oc.BRepMesh_IncrementalMesh(shape,linear,false,angular,false));
     let missing=0;
     visit(oc,shape,'Face',face=>{
       const local=scope();

@@ -200,3 +200,29 @@ assert.equal(repairTrims(tinyArc(.04,4)),null);
 assert.equal(repairTrims(tinyArc(.025,4,'plane')),null);
 tiny.vertices[0][2]=.002;
 assert.equal(repairTrims(tiny),null);
+
+// Malla larga con bordes compartidos. El índice y la caché deben conservar
+// las distancias y el número de muestras de cada triángulo.
+import {directed as measure,spatialIndex} from '../static/core/distance.js';
+{
+  const V=[],T=[];
+  for(let i=0;i<=80;i++){
+    V.push(i,0,0,i,500,0);
+    if(i<80){
+      const a=i*2;
+      T.push(a,a+1,a+2,a+1,a+3,a+2);
+    }
+  }
+  const target={V,T},query=spatialIndex(target);
+  for(const [x,y,z] of [[.5,10,2],[0,0,0],[100,515,3],[-1,500,0],[71,40,-5]]){
+    const dx=Math.max(0,-x,x-80),dy=Math.max(0,-y,y-500);
+    assert.ok(Math.abs(query(x,y,z)[0]-Math.hypot(dx,dy,z))<1e-8);
+  }
+  const source={V:V.map((v,i)=>i%3===2?v+.25:v),T};
+  const d=measure(source,target);
+  assert.equal(d.n,160*7);
+  assert.equal(d.above,d.n);
+  assert.equal(d.affected.length,160);
+  assert.equal(d.vertexMax,.25);
+  assert.equal(d.max,.25);
+}

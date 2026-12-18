@@ -151,21 +151,37 @@ const fromVec = {
 };
 const isDir = { sphere: [], cylinder: [3, 4, 5], cone: [3, 4, 5, 6], torus: [3, 4, 5] };
 
+// Normas de tamaño fijo en el bucle de ajuste. Normalizar por el mayor
+// componente evita desbordamientos. Compensar la suma antes del tercer término.
+function length2(x,y){
+  const m=Math.max(Math.abs(x),Math.abs(y));
+  if(!m||!Number.isFinite(m))return Math.hypot(x,y);
+  x/=m;y/=m;
+  return m*Math.sqrt(x*x+y*y);
+}
+function length3(x,y,z){
+  const m=Math.max(Math.abs(x),Math.abs(y),Math.abs(z));
+  if(!m||!Number.isFinite(m))return Math.hypot(x,y,z);
+  x/=m;y/=m;z/=m;
+  const a=x*x,b=y*y,s=a+b;
+  return m*Math.sqrt(s+(z*z-((s-a)-b)));
+}
+
 /** Residuos (distancias con signo) de los puntos planos Q a la superficie de parámetros x. */
 function residuals(type, x, Q, out) {
   const m = out.length;
   if (type === 'sphere') {
     const r = Math.abs(x[3]);
-    for (let i = 0; i < m; i++) out[i] = Math.hypot(Q[i * 3] - x[0], Q[i * 3 + 1] - x[1], Q[i * 3 + 2] - x[2]) - r;
+    for (let i = 0; i < m; i++) out[i] = length3(Q[i * 3] - x[0], Q[i * 3 + 1] - x[1], Q[i * 3 + 2] - x[2]) - r;
     return;
   }
-  const l = Math.hypot(x[3], x[4], x[5]) || 1, ax = x[3] / l, ay = x[4] / l, az = x[5] / l;
+  const l = length3(x[3], x[4], x[5]) || 1, ax = x[3] / l, ay = x[4] / l, az = x[5] / l;
   const ca = type === 'cone' ? Math.cos(x[6]) : 0, sa = type === 'cone' ? Math.sin(x[6]) : 0;
   const r6 = Math.abs(x[6]), r7 = type === 'torus' ? Math.abs(x[7]) : 0;
   for (let i = 0; i < m; i++) {
     const vx = Q[i * 3] - x[0], vy = Q[i * 3 + 1] - x[1], vz = Q[i * 3 + 2] - x[2];
     const h = vx * ax + vy * ay + vz * az, rho = Math.sqrt(Math.max(0, vx * vx + vy * vy + vz * vz - h * h));
-    out[i] = type === 'cylinder' ? rho - r6 : type === 'cone' ? rho * ca - h * sa : Math.hypot(rho - r6, h) - r7;
+    out[i] = type === 'cylinder' ? rho - r6 : type === 'cone' ? rho * ca - h * sa : length2(rho - r6, h) - r7;
   }
 }
 
