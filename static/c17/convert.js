@@ -230,7 +230,7 @@ export async function convertValidated(positions, engine, options = {}) {
   } catch { return first; }
 }
 
-async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus = () => {}, trace = null, maxRounds = Infinity, dump = null, tolFactor = 1, facetRegions = null, allowRings = true, input = null } = {}, polyGap = 1e-9, move = 1) {
+async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus = () => {}, trace = null, maxRounds = Infinity, dump = null, tolFactor = 1, facetRegions = null, allowRings = true, input = null, onVerifiedExport = null } = {}, polyGap = 1e-9, move = 1) {
   const factory = typeof engine === 'function' ? engine : null;
   let oc = factory ? await factory() : engine, fresh = true;
   const cache = {};
@@ -403,6 +403,7 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
     const {types,volume,area,faces}=report.audit;
     if(Math.abs(volume/last.check.volume-1)>.02||Math.abs(area/last.check.area-1)>.02)return null;
     Object.assign(report,{types,faces,checkedVolume:volume,reexported:true,joined:brep.joined||0});
+    if(factory&&kernel!==oc)onVerifiedExport?.(kernel,report);
     return {...last,...state,step,brep,report};
   }
   const combined=!last.report.freeform && last.report.types.plane>=16 &&

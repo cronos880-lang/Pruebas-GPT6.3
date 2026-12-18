@@ -62,21 +62,26 @@ self.onmessage = async ({ data }) => {
     // El WebAssembly se compila una vez; cada motor nuevo reutiliza el módulo compilado.
     const [wasm,selected] = await Promise.all([data.wasm || loadWasm(),engineFor(positions.length/9,data.experimental===true)]);
     const init = () => initOpenCascade({ instantiateWasm: (imports, done) => { WebAssembly.instantiate(wasm, imports).then(i => done(i, wasm)); return {}; }, print: () => {}, printErr: () => {} });
-    let instance=null,calls=0;
+    let instance=null,calls=0,verified=null;
     const engine=async()=>{
       calls++;
+      verified=null;
       const cached=warm;
       warm=null;
       instance=cached||await init();
       return instance;
     };
-    const result = await selected.convert(positions, engine, { scale, name: data.name || 'pieza', onStatus: post, parallel });
+    const onVerifiedExport=(kernel,report)=>{
+      if(kernel===instance)verified=report;
+    };
+    const result = await selected.convert(positions, engine, { scale, name: data.name || 'pieza', onStatus: post, parallel, onVerifiedExport });
     const bytes = new TextEncoder().encode(result.step);
-    // La reparación de contornos puede haber iniciado una segunda instancia.
-    // Solo conservarla si fue la que reescribió y reabrió el sólido definitivo.
-    const recovered=calls===2 && result.report.contours && result.report.reexported;
-    const reusable=selected.name==='G8' && (calls===1 || recovered) && result.report.audit?.ok &&
-      positions.length<=9*40000 && !result.report.rounds && !result.report.demoted;
+    // Una reparación puede abrir varios motores. Reutilizar el último solo
+    // si releyó la exportación elegida y no intervino en intentos anteriores.
+    const simple=calls===1 && !result.report.rounds && !result.report.demoted;
+    const finalOnly=verified===result.report && result.report.reexported && bytes.length<=2000000;
+    const reusable=selected.name==='G8' && (simple||finalOnly) &&
+      result.report.audit?.ok && positions.length<=9*40000;
     warm=reusable?instance:null;
     self.postMessage({ reusable, result: bytes.buffer, summary: selected.name+" · "+summary(result.report), report: result.report }, [bytes.buffer]);
   } catch (error) {
