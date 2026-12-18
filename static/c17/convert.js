@@ -1,3 +1,4 @@
+import {chainEdges} from './chains.js';
 import {rebuildContours} from './contour.js';
 import {repairTrims} from './trim.js';
 import {recoverDraft} from './draft.js';
@@ -461,7 +462,21 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
       const candidate=rebuildContours(combined||last.brep,onlyCollapsed);
       if(!candidate)return null;
       attempted=true;
-      const result=revised(candidate,factory?await factory():oc);
+      let result=null;
+      // Tras cerrar una cara colapsada con un borde compartido quedan
+      // poligonales largas. Mantener el candidato original como reserva.
+      if(factory&&candidate.recovery.removed&&candidate.recovery.rims){
+        try{
+          const grouped={...candidate,edges:candidate.edges.slice(),
+            faces:candidate.faces.map(f=>({...f,loops:f.loops.map(l=>l.slice())}))};
+          const saved=chainEdges(grouped);
+          if(saved){
+            result=revised(grouped,await factory());
+            if(result)result.report.groupedEdges=saved;
+          }
+        }catch(error){trace?.({chainError:String(error)})}
+      }
+      if(!result)result=revised(candidate,factory?await factory():oc);
       if(result){
         result.report.contours=candidate.recovery;
         result.report.warnings=[...(result.report.warnings||[]),'Contornos reconstruidos. Comprueba los cortes antes de imprimir.'];

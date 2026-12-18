@@ -55,7 +55,7 @@ function sweep({V,T},origin,dz){
   for(let t=0;t<T.length;t+=3){
     const h=[0,1,2].map(j=>V[3*T[t+j]+2]);
     const a=Math.ceil((Math.min(...h)-origin)/dz),b=Math.ceil((Math.max(...h)-origin)/dz);
-    if(a<b){put(start,a,t);put(end,b,t)}
+    if(a<b&&b>0){put(start,Math.max(0,a),t);put(end,b,t)}
   }
   return k=>{
     const z=origin+k*dz,segments=[];
@@ -88,4 +88,35 @@ export function compareSections(a,b,dz=.08){
     maxAreaDelta=Math.max(maxAreaDelta,Math.abs(x.area-y.area));
   }
   return {layers,broken,changed,maxAreaDelta};
+}
+
+// Comparar siempre sobre las mismas alturas del STL. Si se abre un
+// contorno antes medible, la discrepancia no cuenta como corregida.
+export function compareVariants(source,previous,candidate,dz=.08){
+  if(!(dz>0&&Number.isFinite(dz)))throw Error('Altura de capa inválida.');
+  let low=Infinity,high=-Infinity;
+  for(let i=2;i<source.V.length;i+=3){
+    low=Math.min(low,source.V[i]);
+    high=Math.max(high,source.V[i]);
+  }
+  const origin=low+dz/2;
+  const [ref,old,next]=[source,previous,candidate].map(m=>sweep(m,origin,dz));
+  const result={layers:0,sourceBroken:0,common:0,opened:[],closed:[],fixed:[],lost:[],introduced:[],remaining:[]};
+  for(let k=0;origin+k*dz<high;k++){
+    const x=ref(k),a=old(k),b=next(k),z=origin+k*dz;
+    result.layers++;
+    if(!x){result.sourceBroken++;continue}
+    const differs=r=>r.islands!==x.islands||r.holes!==x.holes;
+    if(a&&!b){
+      result.opened.push(z);
+      if(differs(a))result.lost.push(z);
+    }
+    if(!a&&b)result.closed.push(z);
+    if(b&&differs(b))result.remaining.push(z);
+    if(!a||!b)continue;
+    result.common++;
+    if(differs(a)&&!differs(b))result.fixed.push(z);
+    if(!differs(a)&&differs(b))result.introduced.push(z);
+  }
+  return result;
 }

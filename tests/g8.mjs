@@ -300,3 +300,47 @@ import {mergeSameSurfaces} from '../static/c17/segment.js';
   assert.equal(mergeSameSurfaces(mesh,seg,rejected),1);
   assert.equal(seg.reg[0],seg.reg[1]);
 }
+
+// Un hueco que deja de poder medirse no es una corrección.
+import {compareVariants} from '../tools/sections.mjs';
+{
+  function walls(inner=false,open=false,z0=0){
+    const V=[],T=[];
+    for(const a of inner?[0,1]:[0]){
+      const b=4-a,k=V.length/3;
+      for(const h of [z0,.16])V.push(a,a,h,b,a,h,b,b,h,a,b,h);
+      for(let i=0;i<(open?3:4);i++){
+        const s=k+i,t=k+(i+1)%4;
+        T.push(s,t,t+4,s,t+4,s+4);
+      }
+    }
+    return {V,T};
+  }
+  const ref=walls(),wrong=walls(true),broken=walls(false,true);
+  const masked=compareVariants(ref,wrong,broken);
+  assert.equal(masked.lost.length,2);
+  assert.equal(masked.opened.length,2);
+  assert.equal(masked.fixed.length,0);
+  assert.equal(compareVariants(ref,wrong,walls(false,false,-.2)).fixed.length,2);
+  assert.equal(compareVariants(ref,ref,wrong).introduced.length,2);
+  assert.throws(()=>compareVariants(ref,ref,ref,0));
+}
+
+// Los dos contornos deben conservar orientaciones opuestas. Los nudos
+// reproducen los vértices originales y no se absorben ramificaciones.
+import {chainEdges} from '../static/c17/chains.js';
+{
+  const path=[[0,0,0],[1,.04,0],[2,0,0],[3,.04,0],[4,0,0],[2,2,0],[2,-2,0]];
+  const edges=[[0,1],[1,2],[2,3],[3,4],[4,5],[5,0],[0,6],[6,4]].map(([v0,v1])=>
+    ({v0,v1,poly:true,curve:{type:'line'}}));
+  const pair={vertices:path,edges,faces:[face({type:"cylinder"},1,2,3,4,5,6),face({type:"cone"},-4,-3,-2,-1,7,8)]};
+  const branch=structuredClone(pair);
+  branch.faces.push(face(plane(x),2,3,4));
+  assert.equal(chainEdges(branch),0);
+  assert.equal(chainEdges(pair),3);
+  assert.deepEqual(pair.faces.map(f=>f.loops[0][0]),[{edge:8,forward:true},{edge:8,forward:false}]);
+  const {ctrl,mults}=edges[8].curve;
+  assert.deepEqual(mults,[4,3,3,3,4]);
+  assert.deepEqual(ctrl.filter((_,i)=>!(i%3)),path.slice(0,5));
+  assert.equal(chainEdges(pair),0);
+}
