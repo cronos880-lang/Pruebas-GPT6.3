@@ -135,3 +135,40 @@ const octantStep=writeStep(octant);
 assert.notEqual(octantStep,writeStep({...octant,equator:false}));
 const ball=auditText(oc,octantStep,.035,.15);
 assert.ok(ball.ok&&ball.faces===4&&Math.abs(ball.volume-Math.PI/6)<1e-5);
+
+import {rebuildContours} from '../static/c17/contour.js';
+import {shareRims} from '../static/c17/rim.js';
+const doubled={
+  vertices:[o,x,y,z],
+  edges:[line(0,1,x),{v0:1,v1:0,curve:{type:'bspline',degree:3,
+    ctrl:[x,[.66,0,0],[.33,0,0],o],knots:[0,1],mults:[4,4]}},
+    line(0,2,y),line(2,1,x),line(1,3,z),line(3,0,z)],
+  faces:[face(plane(z),1,2),face(plane(z),-1,3,4),face(plane(y),-2,5,6)],
+  shells:[{faces:[0,1,2]}]
+};
+const snapshot=structuredClone(doubled),fixed=rebuildContours(doubled,true);
+assert.deepEqual(doubled,snapshot);
+assert.equal(fixed.recovery.removed,1);
+assert.deepEqual(fixed.shells[0].faces,[1,2]);
+assert.deepEqual(fixed.faces[2].loops[0][0],{edge:0,forward:true});
+doubled.edges[1].curve.ctrl[1]=[.66,.01,0];
+assert.equal(rebuildContours(doubled,true),null);
+
+function tab(gap){
+  const vertices=[0,2,4,5,3].map(t=>[10*Math.cos(t),10*Math.sin(t),0]);
+  vertices.push([14,-1,0]);
+  const edges=[arc(0,1,o,z,x,10),arc(1,2,o,z,x,10),line(2,5,x),line(5,0,y),
+    arc(3,4,o,z,x,10-gap),arc(4,3,o,z,x,10-gap)];
+  const top=face(plane(z),1,2,3,4);
+  top.loops.push(face(plane(z),-5,-6).loops[0]);
+  const b={edges,vertices,faces:[top,face(S,-2,-1),face(S,5),face(S,6)]};
+  return [shareRims(b),b];
+}
+const [count,shared]=tab(.002);
+assert.equal(count,1);
+assert.equal(shared.faces[0].loops.length,1);
+assert.equal(tab(.02)[0],0);
+for(const l of shared.faces[0].loops)l.forEach((r,j)=>{
+  const t=l[(j+1)%l.length];
+  assert.equal(shared.edges[r.edge][r.forward?'v1':'v0'],shared.edges[t.edge][t.forward?'v0':'v1']);
+});

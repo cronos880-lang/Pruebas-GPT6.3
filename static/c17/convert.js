@@ -1,3 +1,4 @@
+import {rebuildContours} from './contour.js';
 import {repairTrims} from './trim.js';
 import {recoverDraft} from './draft.js';
 import {recoverChamfers} from "./chamfer.js";
@@ -406,6 +407,25 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
   }
   const combined=!last.report.freeform && last.report.types.plane>=16 &&
     last.report.faces<10000 && joinTriangles(last.brep);
+  let attempted=false;
+  async function recover(onlyCollapsed=false){
+    if(attempted||last.report.freeform||!last.report.curves.bspline)return null;
+    try{
+      const candidate=rebuildContours(combined||last.brep,onlyCollapsed);
+      if(!candidate)return null;
+      attempted=true;
+      const result=revised(candidate,factory?await factory():oc);
+      if(result){
+        result.report.contours=candidate.recovery;
+        result.report.warnings=[...(result.report.warnings||[]),'Contornos reconstruidos. Comprueba los cortes antes de imprimir.'];
+      }
+      return result;
+    }catch(error){trace?.({contourError:String(error)});return null}
+  }
+  if(last.brep.faces.some(f=>f.S.type==='plane'&&f.loops.length===1&&f.loops[0].length===2)){
+    const result=await recover(true);
+    if(result)return result;
+  }
   if(combined){
     try{
       const result=revised(combined,factory?await factory():oc);
@@ -418,6 +438,10 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
     else final = reexport(factory ? await factory() : oc, last.step,null,last.report);
   }
   if(!final || !last.report.audit?.ok){
+    if(last.report.audit?.missing?.length>=3){
+      const result=await recover();
+      if(result)return result;
+    }
     if(last.report.types.torus && last.report.curves.bspline){
       try{
         const result=revised(recoverDraft(fairEdges(combined||last.brep,.008),mesh,seg),factory?await factory():oc);
@@ -431,6 +455,8 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
         if(result){result.report.repairedTrims=trimmed.fixed;return result}
       }
     }catch(error){trace?.({trimError:String(error)})}
+    const recovered=await recover();
+    if(recovered)return recovered;
     const original=auditText(factory?await factory():oc,last.step);
     if(!original.ok)throw Error('No se puede triangular el sólido completo. Caras sin malla: '+original.missing.length);
     last.report.audit=original;
