@@ -101,9 +101,10 @@ function prepare(positions, scale, onStatus, tolFactor = 1, allowRings = true, i
     return {mesh,comp,seg:flat,rings:0,skin:0};
   const seg = segment(mesh, tolFactor !== 1 ? { tol: Math.min(0.06, defaultTolerance(mesh) * tolFactor) } : {});
   if (!globalThis.process?.env?.NORECOVER) recoverFacets(mesh, seg);
-  mergeSameSurfaces(mesh, seg);
-  findExtrusions(mesh, seg);
-  mergeSameSurfaces(mesh, seg);
+  const rejected=new Map();
+  mergeSameSurfaces(mesh,seg,rejected);
+  findExtrusions(mesh,seg);
+  mergeSameSurfaces(mesh,seg,rejected);
   if (!globalThis.process?.env?.NOREG) regularize(mesh, seg);
   if (!globalThis.process?.env?.NOODDTORUS) {
     const odd = oddTori(mesh, seg);

@@ -66,7 +66,7 @@ export function findExtrusions(mesh, seg) {
   for (const i of byArea) { const S = prims[i].S; if (S.type === 'cylinder' || S.type === 'cone') addDir(S.a); }
 
   const used = new Uint8Array(R); let made = 0;
-  const same = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) <= tol;
+  const same = (p, q) => Math.abs(p[0]-q[0])<=tol && Math.abs(p[1]-q[1])<=tol && Math.hypot(p[0] - q[0], p[1] - q[1]) <= tol;
   for (const d of dirs) {
     const e1 = perp(d), e2 = cross(d, e1);
     const to2 = i => { const x = V[i * 3], y = V[i * 3 + 1], z = V[i * 3 + 2]; return [x * e1[0] + y * e1[1] + z * e1[2], x * e2[0] + y * e2[1] + z * e2[2]]; };
@@ -77,7 +77,11 @@ export function findExtrusions(mesh, seg) {
       if (used[r] || S.type !== 'plane' || Math.abs(dot(S.n, d)) > 2e-3 || area[r] > 0.05 * mesh.area) continue;
       const tx = -dot(S.n, e2), ty = dot(S.n, e1); // dirección de la franja en 2D (perpendicular a la normal)
       const pts = [];
-      for (const t of tris[r]) for (let j = 0; j < 3; j++) { const p = to2(T[t * 3 + j]); if (!pts.some(q => same(p, q))) pts.push(p); }
+      // Al superar 64 puntos la franja se descarta en cualquier caso.
+      scan: for (const t of tris[r]) for (let j = 0; j < 3; j++) {
+        const p = to2(T[t * 3 + j]);
+        if (!pts.some(q => same(p, q)) && pts.push(p)>64)break scan;
+      }
       if (pts.length < 2 || pts.length > 64) continue;
       pts.sort((p, q) => (p[0] * tx + p[1] * ty) - (q[0] * tx + q[1] * ty));
       strip.set(r, pts);

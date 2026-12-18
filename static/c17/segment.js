@@ -581,7 +581,7 @@ export function demote(mesh, seg, regions) {
  * si pasa por todos los vértices con la orientación de los triángulos. Se repite hasta que no
  * queda nada que unir. Modifica `seg` y devuelve cuántas uniones hizo.
  */
-export function mergeSameSurfaces(mesh, seg) {
+export function mergeSameSurfaces(mesh, seg, rejected = new Map()) {
   const { V, T, N, A, adj, nt } = mesh, { reg, prims, tol } = seg;
   const R = prims.length, area = new Float64Array(R), tris = prims.map(() => []);
   for (let t = 0; t < nt; t++) { area[reg[t]] += A[t]; tris[reg[t]].push(t); }
@@ -594,8 +594,6 @@ export function mergeSameSurfaces(mesh, seg) {
   function common(a, b, tolUse = tol) {
     const pa = prims[a], pb = prims[b];
     if (pa.facet || pb.facet || pa.S.type === 'extrusion' || pb.S.type === 'extrusion') return null;
-    const vs = new Set(); for (const r of [a, b]) for (const t of tris[r]) for (let j = 0; j < 3; j++) vs.add(T[t * 3 + j]);
-    const pts = [...vs].map(P), on = S => pts.every(p => Math.abs(dist(S, p)) <= tolUse);
     if (pa.S.type === 'plane' || pb.S.type === 'plane') {
       if (pa.S.type !== pb.S.type) {
         // Región plana pequeña sobre una superficie curva vecina: se integra en ella.
@@ -607,8 +605,12 @@ export function mergeSameSurfaces(mesh, seg) {
       }
       if (dot(pa.S.n, pb.S.n) < 0.9999) return null;
       const S = area[a] >= area[b] ? pa.S : pb.S;
-      return on(S) ? { S, sign: 1 } : null;
+      for(const r of [a,b])for(const t of tris[r])for(let j=0;j<3;j++)
+        if(!(Math.abs(dist(S,P(T[3*t+j])))<=tolUse))return null;
+      return { S, sign: 1 };
     }
+    const vs = new Set(); for (const r of [a, b]) for (const t of tris[r]) for (let j = 0; j < 3; j++) vs.add(T[t * 3 + j]);
+    const pts = [...vs].map(P), on = S => pts.every(p => Math.abs(dist(S, p)) <= tolUse);
     const sample = thin(pts, 400), ts = thin(tris[a].concat(tris[b]), 300), C = ts.map(centroid), Nrm = ts.map(Nt);
     const big = area[a] >= area[b] ? pa : pb, small = big === pa ? pb : pa;
     const cands = [];
@@ -653,6 +655,10 @@ export function mergeSameSurfaces(mesh, seg) {
     return n >= 3 && sum / n > Math.cos(12 * RAD);
   }
 
+  // Una fusión cambia la primitiva y concatena los triángulos. En la
+  // siguiente llamada volverán a estar ordenados por índice. No compartir
+  // los rechazos que dependan de ese orden de muestreo intermedio.
+  const local=new Map(), changedOrder=new Uint8Array(R);
   let merged = 0;
   for (let pass = 0; pass < 4; pass++) {
     const pairs = new Map();
@@ -670,9 +676,18 @@ export function mergeSameSurfaces(mesh, seg) {
       if (!tris[a].length || !tris[b].length) continue;
       // Dos superficies curvas casi iguales que se encuentran casi tangentes dan una arista mal
       // definida que Onshape (Parasolid) rechaza: se intenta unirlas con algo más de margen.
-      const c = common(a, b) || (nearTangent(a, b) ? common(a, b, 2.5 * tol) : null); if (!c) continue;
+      const curved=prims[a].S.type!=='plane'&&prims[b].S.type!=='plane';
+      const cache=changedOrder[a]||changedOrder[b]?local:rejected;
+      const key=a*R+b, previous=curved&&cache.get(key);
+      if(previous&&previous[0]===prims[a]&&previous[1]===prims[b])continue;
+      const c = common(a, b) || (nearTangent(a, b) ? common(a, b, 2.5 * tol) : null);
+      if (!c) {
+        if(curved)cache.set(key,[prims[a],prims[b]]);
+        continue;
+      }
       const keep = c.keep ?? (area[a] >= area[b] ? a : b), gone = keep === a ? b : a;
       for (const t of tris[gone]) reg[t] = keep;
+      changedOrder[keep]=1;
       tris[keep] = tris[keep].concat(tris[gone]); tris[gone] = [];
       area[keep] += area[gone]; area[gone] = 0;
       prims[keep] = { ...prims[keep], S: c.S, sign: c.sign };

@@ -278,3 +278,25 @@ let prism;
     delete globalThis.self;
   }
 }
+
+// El reconocimiento de extrusiones reemplaza primitivas entre pasadas.
+// La clave numérica por sí sola no identifica las dos superficies.
+import {mergeSameSurfaces} from '../static/c17/segment.js';
+{
+  const mesh={V:[0,0,0,1,0,0,1,1,0,0,1,0],T:[0,1,2,0,2,3],N:[...z,...z],
+    A:[.5,.5],adj:[-1,-1,3,2,-1,-1],nt:2,diag:Math.SQRT2};
+  const extrusion=()=>({S:{type:'extrusion'},sign:1});
+  const seg={reg:[0,1],prims:[extrusion(),extrusion()],tol:.001};
+  const rejected=new Map();
+  assert.equal(mergeSameSurfaces(mesh,seg,rejected),0);
+  assert.equal(rejected.size,1);
+  const old=rejected.get(1);
+  assert.equal(mergeSameSurfaces(mesh,seg,rejected),0);
+  assert.equal(rejected.get(1),old);
+  seg.prims[1]=extrusion();
+  assert.equal(mergeSameSurfaces(mesh,seg,rejected),0);
+  assert.equal(rejected.get(1)[1],seg.prims[1]);
+  seg.prims=[{S:plane(z)},{S:plane(z)}];
+  assert.equal(mergeSameSurfaces(mesh,seg,rejected),1);
+  assert.equal(seg.reg[0],seg.reg[1]);
+}
