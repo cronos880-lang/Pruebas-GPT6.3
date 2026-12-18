@@ -72,7 +72,10 @@ self.onmessage = async ({ data }) => {
     };
     const result = await selected.convert(positions, engine, { scale, name: data.name || 'pieza', onStatus: post, parallel });
     const bytes = new TextEncoder().encode(result.step);
-    const reusable=selected.name==='G8' && calls===1 && result.report.audit?.ok &&
+    // La reparación de contornos puede haber iniciado una segunda instancia.
+    // Solo conservarla si fue la que reescribió y reabrió el sólido definitivo.
+    const recovered=calls===2 && result.report.contours && result.report.reexported;
+    const reusable=selected.name==='G8' && (calls===1 || recovered) && result.report.audit?.ok &&
       positions.length<=9*40000 && !result.report.rounds && !result.report.demoted;
     warm=reusable?instance:null;
     self.postMessage({ reusable, result: bytes.buffer, summary: selected.name+" · "+summary(result.report), report: result.report }, [bytes.buffer]);

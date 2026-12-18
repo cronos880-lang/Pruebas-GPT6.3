@@ -8,6 +8,7 @@ Rama de trabajo independiente de G7. Se conserva el visor R21 y la conversión l
 - Agrupación de planos coplanarios para preservar polígonos y ajuste de discos suaves mediante B-splines. La prueba de 128 triángulos mide el agrupamiento antes de la exportación.
 - Los redondeos toroidales locales con un único contorno y extensión inferior a 216° en ambos parámetros utilizan una superficie racional acotada. Las bandas completas siguen otra ruta.
 - En contornos defectuosos se pueden simplificar tramos Bézier y corregir retornos en esquinas. Al retirar una cara plana colapsada se conservan las curvas spline con extremos separados más de 16 mm. Es un umbral experimental. Las pestañas cuyos arcos coinciden con el borde de una pared de revolución pueden compartir la arista. La aplicación advierte de estas reparaciones porque alteran la geometría local y una malla con todas las caras puede producir secciones abiertas.
+- En sólidos con extrusiones y curvas B-spline, el motor comprueba si alguna cara queda sin malla antes de exportar. En las reparaciones puede sustituir un arco mayor por su cuerda si la flecha es inferior a 0,045 mm y mejora el ajuste a la pared cilíndrica. En ese caso muestra una advertencia.
 - Al reabrir el STEP se comprueba que tenga sólidos y malla en todas las caras. Si la reescritura falla, se comprueba la salida anterior. Una conversión que tampoco supera esa prueba se detiene.
 - Se reutiliza una instancia del motor en series cortas tras conversiones pequeñas satisfactorias. Se libera al cancelar, fallar o tras un minuto inactiva.
 

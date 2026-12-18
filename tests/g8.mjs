@@ -181,3 +181,22 @@ for(const l of shared.faces[0].loops)l.forEach((r,j)=>{
   const t=l[(j+1)%l.length];
   assert.equal(shared.edges[r.edge][r.forward?'v1':'v0'],shared.edges[t.edge][t.forward?'v0':'v1']);
 });
+
+// Una curva de ajuste puede pasar al otro lado de un borde del cilindro.
+function tinyArc(r,sweep,neighbor='bspline'){
+  const t=(2*Math.PI-sweep)/2,c=[1-r*Math.cos(t),0,0];
+  const vertices=[1,-1].map(s=>[1,s*r*Math.sin(t),0]);
+  const e=arc(0,1,c,z,[Math.cos(t),Math.sin(t),0],r);
+  e.curve.sweep=sweep;
+  return {vertices,edges:[e],faces:[face({type:'cylinder',p:o,a:z,r:1},1),
+    face({type:neighbor},-1)]};
+}
+const tiny=tinyArc(.025,4),replacement=repairTrims(tiny);
+assert.equal(replacement.arcs,1);
+assert.equal(replacement.edges[0].curve.type,'line');
+assert.equal(tiny.edges[0].curve.type,'circle');
+assert.equal(repairTrims(tinyArc(.025,2)),null);
+assert.equal(repairTrims(tinyArc(.04,4)),null);
+assert.equal(repairTrims(tinyArc(.025,4,'plane')),null);
+tiny.vertices[0][2]=.002;
+assert.equal(repairTrims(tiny),null);

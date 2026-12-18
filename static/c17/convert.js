@@ -7,7 +7,7 @@ import {fairEdges} from './fair.js';
 import {planarRegions} from '../core/guard.js';
 import {direct} from './direct.js';
 import {recoverSkin} from './skin.js';
-import {auditText} from './quality.js';
+import {auditText,missingMesh} from './quality.js';
 import { recoverRings } from './rings.js';
 import { dist } from './fit.js';
 // Conversión completa: posiciones STL -> texto STEP con superficies analíticas.
@@ -432,6 +432,31 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
       if(result)return result;
     }catch(error){trace?.({joinError:String(error)})}
   }
+  function repaired(result,trimmed){
+    result.report.repairedTrims=trimmed.fixed;
+    if(trimmed.arcs)result.report.warnings=[...(result.report.warnings||[]),
+      'Se han rectificado arcos pequeños en paredes cilíndricas. Comprueba los redondeos.'];
+    return result;
+  }
+  // Detectar contornos que ya fallan en la forma validada antes de
+  // escribir y volver a leer un STEP que no se podrá usar.
+  if(!combined&&cache.shape&&cache.step===last.step&&last.report.curves.bspline&&
+      last.report.types.extrusion){
+    try{
+      const missing=missingMesh(oc,cache.shape);
+      trace?.({missingBeforeExport:missing});
+      if(missing&&last.report.types.torus){
+        const trimmed=repairTrims(last.brep);
+        if(trimmed?.arcs){
+          const result=revised(trimmed,factory?await factory():oc);
+          if(result)return repaired(result,trimmed);
+        }
+      }else if(missing){
+        const result=await recover();
+        if(result)return result;
+      }
+    }catch(error){trace?.({preflightError:String(error)})}
+  }
   let final = null;
   if (!globalThis.process?.env?.NOREEXPORT) {
     if (cache.shape && cache.step === last.step) final = reexport(oc, last.step, cache.shape,last.report);
@@ -452,7 +477,7 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
       const trimmed=repairTrims(combined||last.brep);
       if(trimmed){
         const result=revised(trimmed,factory?await factory():oc);
-        if(result){result.report.repairedTrims=trimmed.fixed;return result}
+        if(result)return repaired(result,trimmed);
       }
     }catch(error){trace?.({trimError:String(error)})}
     const recovered=await recover();

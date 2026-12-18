@@ -50,3 +50,21 @@ export function auditText(oc,text,linear,angular){
     return auditShape(oc,shape,linear,angular);
   }finally{pool.close();try{oc.FS.unlink(file)}catch{}}
 }
+
+// Sonda sobre el sólido ya leído. La auditoría final sigue leyendo el STEP.
+export function missingMesh(oc,shape){
+  const pool=scope();
+  try{
+    pool.keep(new oc.BRepMesh_IncrementalMesh(shape,.08,false,.35,false));
+    let missing=0;
+    visit(oc,shape,'Face',face=>{
+      const local=scope();
+      try{
+        const loc=local.keep(new oc.TopLoc_Location());
+        const tri=local.keep(oc.BRep_Tool.Triangulation(face,loc,0));
+        if(!tri?.NbTriangles())missing++;
+      }finally{local.close()}
+    });
+    return missing;
+  }finally{pool.close()}
+}
