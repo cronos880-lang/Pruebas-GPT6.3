@@ -226,3 +226,29 @@ import {directed as measure,spatialIndex} from '../static/core/distance.js';
   assert.equal(d.vertexMax,.25);
   assert.equal(d.max,.25);
 }
+
+// Prisma oblicuo de gran diagonal. La primera solución debe conservar
+// las seis caras y el volumen sin necesitar una segunda segmentación.
+import {convertValidated as convertLarge} from '../static/c17/convert.js';
+{
+  const path=[[0,0],[220,0],[230,50],[10,50]],triangles=[];
+  const point=(i,h)=>[...path[i],h];
+  for(let i=0;i<4;i++){
+    const j=(i+1)%4;
+    triangles.push(point(i,0),point(j,0),point(j,8),point(i,0),point(j,8),point(i,8));
+  }
+  for(const [i,j,k] of [[0,1,2],[0,2,3]])
+    triangles.push(point(i,8),point(j,8),point(k,8),point(k,0),point(j,0),point(i,0));
+  const split=[];
+  for(let i=0;i<triangles.length;i+=3){
+    const a=triangles.slice(i,i+3);
+    const mid=a[0].map((x,k)=>(x+a[1][k]+a[2][k])/3);
+    for(let j=0;j<3;j++)split.push(a[j],a[(j+1)%3],mid);
+  }
+  let calls=0;
+  const result=await convertLarge(new Float32Array(split.flat()),async()=>{calls++;return oc});
+  assert.equal(result.report.refined,true);
+  assert.equal(calls,1);
+  assert.equal(result.report.audit.faces,6);
+  assert.ok(Math.abs(result.report.audit.volume-88000)<.01);
+}

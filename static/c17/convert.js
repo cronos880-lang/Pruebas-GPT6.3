@@ -168,11 +168,23 @@ export async function convertValidated(positions, engine, options = {}) {
       let factor=1;
       if(input.repairs?.split && input.nt<5000)factor=.87;
       if(input.repairs?.collapsed && input.nt>50000 && size[2]>3*size[1])factor=.72;
+      // En piezas grandes el umbral proporcional a la diagonal puede
+      // absorber redondeos pequeños. Probar primero el ajuste fino, sin
+      // repetir la segmentación si ya da un sólido analítico completo.
+      const fine=factor===1&&!input.repairs&&input.nt<=50000&&input.diag>=200;
+      if(fine)factor=.75;
       if(factor!==1){
         try{
-          const candidate=await attempt(positions,engine,{...options,tolFactor:factor},1e-9,3);
+          const candidate=await attempt(positions,engine,{...options,tolFactor:factor,...(fine?{maxRounds:1,allowRings:false}:{})},1e-9,3);
           if(candidate.report.reexported && !candidate.report.freeform &&
-             !candidate.rings && !candidate.skin && candidate.report.audit.ok)return candidate;
+             !candidate.rings && !candidate.skin && candidate.report.audit.ok){
+            const r=candidate.report;
+            if(!fine)return candidate;
+            if(!r.demoted&&!r.rounds&&!r.curves.poly&&!r.types.bspline&&r.edgeDeviation<=.05){
+              r.refined=true;
+              return candidate;
+            }
+          }
         }catch(error){options.trace?.({adjustmentError:String(error)})}
       }
     }
