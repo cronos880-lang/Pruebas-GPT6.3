@@ -263,6 +263,38 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
     const regionArea = new Float64Array(seg.prims.length);
     for (let t = 0; t < mesh.nt; t++) regionArea[seg.reg[t]] += mesh.A[t];
     onStatus('Comprobando el sólido…');
+    // Una esquina que invierte el sentido del contorno puede dejar sin
+    // malla una extrusión aunque el validador acepte el sólido original.
+    // Probar primero la reparación, conservando el original como reserva.
+    const r=out.report;
+    if(factory&&!rounds&&!hasRings&&!dump&&!big&&mesh.repairs?.collapsed&&
+       r.types.extrusion&&r.curves.poly&&r.curves.bspline&&!r.types.bspline&&
+       !r.types.torus&&r.edgeDeviation<=.05){
+      try{
+        const b=rebuildContours(out.brep);
+        if(b?.recovery.corners&&!b.recovery.removed&&!b.recovery.rims&&
+           !looseRegions(out.brep,seg.prims,EDGE_LIMIT,regionArea).size){
+          const text=writeStep(b,name);
+          const test=await check_(text,b,regionArea);
+          const close=a=>Math.abs(a.volume/mesh.volume-1)<.01&&Math.abs(a.area/mesh.area-1)<.01;
+          if(test.valid&&test.faces===r.faces&&!test.bad.size&&close(test)&&cache.shape&&cache.step===text){
+            const report={...r,rounds,demoted,repairs:mesh.repairs,contours:b.recovery};
+            const step=reexport(oc,text,cache.shape,report);
+            const a=report.audit;
+            const expected=b.shells.filter(s=>s.faces.length&&!(s.parent>=0)).length;
+            if(step&&a?.ok&&a.faces===r.faces&&a.solids===expected&&close(a)){
+              const fineAudit=auditText(oc,step,.035,.15);
+              if(fineAudit.ok&&fineAudit.solids===expected&&fineAudit.faces===a.faces&&close(fineAudit)){
+                Object.assign(report,{types:a.types,checkedVolume:a.volume,reexported:true,fineAudit,
+                  warnings:['Contornos reconstruidos. Comprueba los cortes antes de imprimir.']});
+                return {...state,step,brep:b,check:test,report,rounds};
+              }
+            }
+          }
+          fresh=false;
+        }
+      }catch(error){fresh=false;trace?.({cornerError:String(error)})}
+    }
     if (dump) dump(rounds, out.step);
     const check = await check_(out.step, out.brep, regionArea);
     // Holguras: una cara curva cuyos bordes se separan de la superficie más de lo que

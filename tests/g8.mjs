@@ -230,6 +230,7 @@ import {directed as measure,spatialIndex} from '../static/core/distance.js';
 // Prisma oblicuo de gran diagonal. La primera solución debe conservar
 // las seis caras y el volumen sin necesitar una segunda segmentación.
 import {convertValidated as convertLarge} from '../static/c17/convert.js';
+let prism;
 {
   const path=[[0,0],[220,0],[230,50],[10,50]],triangles=[];
   const point=(i,h)=>[...path[i],h];
@@ -246,9 +247,34 @@ import {convertValidated as convertLarge} from '../static/c17/convert.js';
     for(let j=0;j<3;j++)split.push(a[j],a[(j+1)%3],mid);
   }
   let calls=0;
-  const result=await convertLarge(new Float32Array(split.flat()),async()=>{calls++;return oc});
+  prism=new Float32Array(split.flat());
+  const result=await convertLarge(prism,async()=>{calls++;return oc});
   assert.equal(result.report.refined,true);
   assert.equal(calls,1);
   assert.equal(result.report.audit.faces,6);
   assert.ok(Math.abs(result.report.audit.volume-88000)<.01);
+}
+
+// El clic puede llegar mientras se inicia el módulo. No debe crear otro
+// motor ni emitir una respuesta de conversión durante la precarga.
+{
+  const wasm=await WebAssembly.compile(fs.readFileSync('static/vendor/replicad_single.wasm'));
+  const instantiate=WebAssembly.instantiate;
+  let calls=0;
+  const messages=[];
+  globalThis.self={postMessage:m=>messages.push(m)};
+  WebAssembly.instantiate=(...args)=>{calls++;return instantiate(...args)};
+  try{
+    await import('../static/convert-worker.js');
+    const send=data=>self.onmessage({data});
+    await send({prepare:true,triangles:12});
+    await send({prepare:true,wasm});
+    assert.equal(messages.length,0);
+    await send({wasm,positions:prism});
+    assert.ok(messages.at(-1).result,messages.at(-1).error);
+    assert.equal(calls,1);
+  }finally{
+    WebAssembly.instantiate=instantiate;
+    delete globalThis.self;
+  }
 }

@@ -52,8 +52,24 @@ function percentOf(status) {
 }
 const post = status => self.postMessage({ status, percent: percentOf(status) });
 
-let warm=null;
+function init(wasm){
+  return new Promise((resolve,reject)=>{
+    initOpenCascade({
+      instantiateWasm(imports,done){
+        WebAssembly.instantiate(wasm,imports).then(i=>done(i,wasm)).catch(reject);
+        return {};
+      },
+      print:()=>{},printErr:()=>{}
+    }).then(resolve,reject);
+  });
+}
+let warm=null,preparing=null;
 self.onmessage = async ({ data }) => {
+  if(data.prepare){
+    if(data.triangles)engineFor(data.triangles).catch(()=>{});
+    if(data.wasm&&!warm&&!preparing)preparing=init(data.wasm).catch(()=>null);
+    return;
+  }
   try {
     const scale = { mm: 1, cm: 10, in: 25.4 }[data.units || 'mm']; if (!scale) throw new Error('Unidad no válida.');
     const positions = data.stl ? parseSTL(data.stl) : new Float32Array(data.positions);
@@ -61,14 +77,13 @@ self.onmessage = async ({ data }) => {
     post('Cargando el motor CAD (7 MB comprimidos)…');
     // El WebAssembly se compila una vez; cada motor nuevo reutiliza el módulo compilado.
     const [wasm,selected] = await Promise.all([data.wasm || loadWasm(),engineFor(positions.length/9,data.experimental===true)]);
-    const init = () => initOpenCascade({ instantiateWasm: (imports, done) => { WebAssembly.instantiate(wasm, imports).then(i => done(i, wasm)); return {}; }, print: () => {}, printErr: () => {} });
     let instance=null,calls=0,verified=null;
     const engine=async()=>{
       calls++;
       verified=null;
-      const cached=warm;
-      warm=null;
-      instance=cached||await init();
+      const cached=warm||await preparing;
+      warm=preparing=null;
+      instance=cached||await init(wasm);
       return instance;
     };
     const onVerifiedExport=(kernel,report)=>{

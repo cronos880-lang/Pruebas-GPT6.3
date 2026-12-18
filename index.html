@@ -119,6 +119,23 @@
     if(!compiledKernel)compiledKernel=import('./static/wasm.js').then(m=>m.loadWasm()).catch(()=>{compiledKernel=null;return null});
     return compiledKernel;
   }
+  function prepareWorker(triangles){
+    const compiled=preloadKernel();
+    if(experimental||triangles>400000||idleWorker||activeOp)return;
+    try{
+      const worker=new Worker(new URL('./static/convert-worker.js',location.href),{type:'module'});
+      idleWorker=worker;
+      worker.onerror=()=>{if(idleWorker===worker)discardIdle()};
+      idleTimer=setTimeout(discardIdle,60000);
+      // Empezar por los módulos, sin copiar el STL ni iniciar la conversión.
+      worker.postMessage({prepare:true,triangles});
+      compiled.then(wasm=>{
+        if(wasm&&idleWorker===worker&&!uses){
+          try{worker.postMessage({prepare:true,wasm})}catch{discardIdle()}
+        }
+      });
+    }catch{discardIdle()}
+  }
   let stepBlob = null;
   let activeOp = null;
   let pendingStop = Promise.resolve();
@@ -334,7 +351,7 @@
       const glError=gl.getError();if(glError!==gl.NO_ERROR){gl.deleteBuffer(buffer);throw Error('No hay suficiente memoria gráfica para este modelo.');}
       if(meshBuffer)gl.deleteBuffer(meshBuffer);
       meshBuffer=buffer;meshVertexCount=result.triangles*3;modelBounds=result.size;
-      currentFile=file;resetStep();preloadKernel();
+      currentFile=file;resetStep();prepareWorker(result.triangles);
       fileName.textContent=file.name;
       const fmt=n=>Number(n.toFixed(3)).toLocaleString('es-ES',{maximumFractionDigits:3});
       details.textContent=result.triangles.toLocaleString('es-ES')+' triángulos · '+result.format+' · '+result.size.map(fmt).join(' × ')+' unidades';
