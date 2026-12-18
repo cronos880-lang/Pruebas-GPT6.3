@@ -6,7 +6,7 @@ import {recoverChamfers} from "./chamfer.js";
 import {joinTriangles} from './quads.js';
 import {fairEdges} from './fair.js';
 import {planarRegions} from '../core/guard.js';
-import {direct} from './direct.js';
+import {direct,directPlan} from './direct.js';
 import {recoverSkin} from './skin.js';
 import {auditText,missingMesh} from './quality.js';
 import { recoverRings } from './rings.js';
@@ -145,6 +145,30 @@ export function convert(positions, { scale = 1, name = 'pieza', onStatus = () =>
   return { ...build(state, name, new Set()), ...state };
 }
 
+function initialAdjustment(input){
+  const size=Array.from(input.max,(v,i)=>v-input.min[i]).sort((a,b)=>a-b);
+  let factor=1;
+  if(input.repairs?.split && input.nt<5000)factor=.87;
+  if(input.repairs?.collapsed && input.nt>50000 && size[2]>3*size[1])factor=.72;
+  // En piezas grandes el umbral proporcional a la diagonal puede
+  // absorber redondeos pequeños. Probar primero el ajuste fino, sin
+  // repetir la segmentación si ya da un sólido analítico completo.
+  const fine=factor===1&&!input.repairs&&input.nt<=50000&&input.diag>=200;
+  if(fine)factor=.75;
+  return {factor,fine};
+}
+
+// Solo reconocimiento local de la malla. No se crea un sólido ni se
+// escribe un STEP hasta que el usuario inicia la conversión.
+export function recognize(positions){
+  if(positions.length<9*32||positions.length>9*20000)return null;
+  const input=buildMesh(positions,1);
+  const plan=directPlan(input);
+  const {factor,fine}=initialAdjustment(input);
+  const state=plan?null:prepare(positions,1,()=>{},factor,!fine,input);
+  return {input,plan,state,factor,rings:!fine,positions};
+}
+
 /**
  * Conversión validada con Open CASCADE. Si alguna cara no es válida se degrada
  * primero a contornos poligonales y después a facetas planas, hasta obtener un
@@ -157,7 +181,10 @@ export function convert(positions, { scale = 1, name = 'pieza', onStatus = () =>
  */
 export async function convertValidated(positions, engine, options = {}) {
   if(typeof engine==='function' && positions.length>=9*32 && positions.length<=9*160000){
-    const input=buildMesh(positions,options.scale??1);
+    const preview=options.preview;
+    if(preview&&(preview.positions!==positions||(options.scale??1)!==1||
+       options.tolFactor||options.facetRegions||options.dump))options={...options,preview:null};
+    const input=options.preview?.input??buildMesh(positions,options.scale??1);
     try{
       const result=await direct(input,engine,options);
       if(result)return result;
@@ -166,15 +193,7 @@ export async function convertValidated(positions, engine, options = {}) {
     // Mallas reparadas con perfiles finos. Reducir el umbral de ajuste
     // antes de que las pequeñas transiciones se absorban en una sola cara.
     if(!options.tolFactor && !options.facetRegions && !options.dump){
-      const size=Array.from(input.max,(v,i)=>v-input.min[i]).sort((a,b)=>a-b);
-      let factor=1;
-      if(input.repairs?.split && input.nt<5000)factor=.87;
-      if(input.repairs?.collapsed && input.nt>50000 && size[2]>3*size[1])factor=.72;
-      // En piezas grandes el umbral proporcional a la diagonal puede
-      // absorber redondeos pequeños. Probar primero el ajuste fino, sin
-      // repetir la segmentación si ya da un sólido analítico completo.
-      const fine=factor===1&&!input.repairs&&input.nt<=50000&&input.diag>=200;
-      if(fine)factor=.75;
+      const {factor,fine}=initialAdjustment(input);
       if(factor!==1){
         try{
           const candidate=await attempt(positions,engine,{...options,tolFactor:factor,...(fine?{maxRounds:1,allowRings:false}:{})},1e-9,3);
@@ -230,7 +249,7 @@ export async function convertValidated(positions, engine, options = {}) {
   } catch { return first; }
 }
 
-async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus = () => {}, trace = null, maxRounds = Infinity, dump = null, tolFactor = 1, facetRegions = null, allowRings = true, input = null, onVerifiedExport = null, refineFirst = false } = {}, polyGap = 1e-9, move = 1) {
+async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus = () => {}, trace = null, maxRounds = Infinity, dump = null, tolFactor = 1, facetRegions = null, allowRings = true, input = null, preview = null, onVerifiedExport = null, refineFirst = false } = {}, polyGap = 1e-9, move = 1) {
   const factory = typeof engine === 'function' ? engine : null;
   let oc = factory ? await factory() : engine, fresh = true;
   const cache = {};
@@ -250,7 +269,10 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
     return r;
   };
   let mesh_ = { nt: 0 };
-  const state = prepare(positions, scale, onStatus, tolFactor, allowRings,input); state.polyGap = polyGap; state.move = move; state.dense = new Set(); state.denseTried = new Set();
+  const cached=preview?.state&&preview.factor===tolFactor&&preview.rings===allowRings;
+  const state=cached?preview.state:prepare(positions,scale,onStatus,tolFactor,allowRings,input);
+  if(cached)preview.state=null; // Una ronda modifica la segmentación.
+  state.polyGap = polyGap; state.move = move; state.dense = new Set(); state.denseTried = new Set();
   hasRings = !!(state.rings||state.skin);
   const { mesh, seg } = state; mesh_ = mesh;
   // Solo para diagnóstico: pasar a facetas desde el principio las regiones indicadas.
@@ -281,11 +303,11 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
           const close=a=>Math.abs(a.volume/mesh.volume-1)<.01&&Math.abs(a.area/mesh.area-1)<.01;
           if(test.valid&&test.faces===r.faces&&!test.bad.size&&close(test)&&cache.shape&&cache.step===text){
             const report={...r,rounds,demoted,repairs:mesh.repairs,contours:b.recovery};
-            const step=reexport(oc,text,cache.shape,report);
+            const step=reexport(oc,text,cache.shape,report,{fine:true});
             const a=report.audit;
             const expected=b.shells.filter(s=>s.faces.length&&!(s.parent>=0)).length;
             if(step&&a?.ok&&a.faces===r.faces&&a.solids===expected&&close(a)){
-              const fineAudit=auditText(oc,step,.035,.15);
+              const fineAudit=report.fineAudit??auditText(oc,step,.035,.15);
               if(fineAudit.ok&&fineAudit.solids===expected&&fineAudit.faces===a.faces&&close(fineAudit)){
                 Object.assign(report,{types:a.types,checkedVolume:a.volume,reexported:true,fineAudit,
                   warnings:['Contornos reconstruidos. Comprueba los cortes antes de imprimir.']});
@@ -442,9 +464,9 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
   // no es válida, conservar el STEP original ya validado sin repetir el fallo.
   // La unión de facetas es opcional. Probar los bytes finales antes de
   // sustituir el resultado anterior, evitando cambiar el estado compartido.
-  function revised(brep,kernel){
+  function revised(brep,kernel,unify=false){
     const report={...last.report};
-    const step=reexport(kernel,writeStep(brep,name),null,report);
+    const step=reexport(kernel,writeStep(brep,name),null,report,{unify});
     const expected=brep.shells.filter(s=>s.faces.length&&!(s.parent>=0)).length;
     if(!step||!report.audit?.ok||report.audit.solids!==expected)return null;
     const {types,volume,area,faces}=report.audit;
@@ -471,7 +493,9 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
             faces:candidate.faces.map(f=>({...f,loops:f.loops.map(l=>l.slice())}))};
           const saved=chainEdges(grouped);
           if(saved){
-            result=revised(grouped,await factory());
+            result=revised(grouped,await factory(),true);
+            if(result)result.report.unified=true;
+            else result=revised(grouped,await factory());
             if(result)result.report.groupedEdges=saved;
           }
         }catch(error){trace?.({chainError:String(error)})}
@@ -503,7 +527,8 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
   // Detectar contornos que ya fallan en la forma validada antes de
   // escribir y volver a leer un STEP que no se podrá usar.
   if(!combined&&cache.shape&&cache.step===last.step&&last.report.curves.bspline&&
-      last.report.types.extrusion){
+      last.report.types.extrusion&&
+      (last.report.repairs||last.report.curves.poly||last.report.types.torus||last.report.types.bspline)){
     try{
       const fine=last.report.curves.poly && !last.report.types.bspline && !last.report.types.torus;
       const missing=fine ? missingMesh(oc,cache.shape,.035,.15) : missingMesh(oc,cache.shape);

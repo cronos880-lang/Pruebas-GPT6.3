@@ -63,16 +63,37 @@ function init(wasm){
     }).then(resolve,reject);
   });
 }
-let warm=null,preparing=null;
+let warm=null,preparing=null,preview=null;
+function sameBytes(a,b){
+  if(!a||!b||a.byteLength!==b.byteLength)return false;
+  const x=new Uint8Array(a),y=new Uint8Array(b);
+  for(let i=0;i<x.length;i++)if(x[i]!==y[i])return false;
+  return true;
+}
 self.onmessage = async ({ data }) => {
   if(data.prepare){
-    if(data.triangles)engineFor(data.triangles).catch(()=>{});
+    if(data.triangles){
+      preview=null;
+      if(data.stl&&data.stl.byteLength<=8*1024*1024&&data.triangles<=20000){
+        const item={bytes:data.stl};
+        preview=item;
+        item.job=import('./c17/convert.js').then(({recognize})=>{
+          if(preview!==item&&!item.claimed)return null;
+          return recognize(parseSTL(item.bytes));
+        }).catch(()=>null);
+      }else engineFor(data.triangles).catch(()=>{});
+    }
     if(data.wasm&&!warm&&!preparing)preparing=init(data.wasm).catch(()=>null);
     return;
   }
   try {
     const scale = { mm: 1, cm: 10, in: 25.4 }[data.units || 'mm']; if (!scale) throw new Error('Unidad no válida.');
-    const positions = data.stl ? parseSTL(data.stl) : new Float32Array(data.positions);
+    const item=preview;
+    preview=null;
+    const match=item&&scale===1&&!data.experimental&&sameBytes(item.bytes,data.stl);
+    if(match)item.claimed=true;
+    const analysis=match?await item.job:null;
+    const positions=analysis?.positions??(data.stl?parseSTL(data.stl):new Float32Array(data.positions));
     if (!positions.length || positions.length % 9 || positions.length > MAX_TRIANGLES * 9) throw new Error(`STL vacío o superior a ${MAX_TRIANGLES.toLocaleString('es-ES')} triángulos.`);
     post('Cargando el motor CAD (7 MB comprimidos)…');
     // El WebAssembly se compila una vez; cada motor nuevo reutiliza el módulo compilado.
@@ -89,16 +110,21 @@ self.onmessage = async ({ data }) => {
     const onVerifiedExport=(kernel,report)=>{
       if(kernel===instance)verified=report;
     };
-    const result = await selected.convert(positions, engine, { scale, name: data.name || 'pieza', onStatus: post, parallel, onVerifiedExport });
+    const result = await selected.convert(positions, engine, { scale, preview:analysis, name: data.name || 'pieza', onStatus: post, parallel, onVerifiedExport });
     const bytes = new TextEncoder().encode(result.step);
     // Una reparación puede abrir varios motores. Reutilizar el último solo
     // si releyó la exportación elegida y no intervino en intentos anteriores.
     const simple=calls===1 && !result.report.rounds && !result.report.demoted;
     const finalOnly=verified===result.report && result.report.reexported && bytes.length<=2000000;
-    const reusable=selected.name==='G8' && (simple||finalOnly) &&
+    // Las correcciones de contornos que no degradaron superficies
+    // también pueden conservar la instancia si no hubo que reiniciarla.
+    const corrected=calls===1&&result.report.reexported&&result.report.rounds<=3&&
+      !result.report.demoted&&!result.report.freeform&&result.check?.valid&&
+      !result.check.bad.size&&bytes.length<=2000000;
+    const reusable=selected.name==='G8' && (simple||finalOnly||corrected) &&
       result.report.audit?.ok && positions.length<=9*40000;
     warm=reusable?instance:null;
-    self.postMessage({ reusable, result: bytes.buffer, summary: selected.name+" · "+summary(result.report), report: result.report }, [bytes.buffer]);
+    self.postMessage({ reusable, recognized:!!analysis, result: bytes.buffer, summary: selected.name+" · "+summary(result.report), report: result.report }, [bytes.buffer]);
   } catch (error) {
     self.postMessage({ error: typeof error === 'number' ? 'El motor CAD rechazó esta geometría.' : error.message || String(error) });
   }

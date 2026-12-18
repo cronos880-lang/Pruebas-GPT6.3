@@ -1,4 +1,4 @@
-import {auditShape} from './quality.js';
+import {auditShape,remesh} from './quality.js';
 // Validación del STEP con Open CASCADE (WebAssembly): solidez, volumen y caras defectuosas.
 
 const PLAIN = !!globalThis.process?.env?.PLAINGPROP;
@@ -155,7 +155,7 @@ export function validate(oc, stepText, brep, regionArea, ref = null, cache = nul
  * otros CAD (Parasolid/Onshape) necesitan para interpretar bien el contorno de esas caras.
  * Devuelve el texto nuevo o null si falla.
  */
-export function reexport(oc, stepText, validated = null, report = null) {
+export function reexport(oc, stepText, validated = null, report = null, {fine=false,unify=false} = {}) {
   const done = oc.IFSelect_ReturnStatus.IFSelect_RetDone;
   const reader = new oc.STEPControl_Reader(), writer = new oc.STEPControl_Writer(), progress = new oc.Message_ProgressRange();
   try {
@@ -165,17 +165,37 @@ export function reexport(oc, stepText, validated = null, report = null) {
       if (reader.ReadFile('/final_in.step') !== done || !reader.TransferRoots(progress)) return null;
       shape = reader.OneShape();
     }
-    let ok;
+    let ok, merger, merged;
     try {
-      ok = writer.Transfer(shape, oc.STEPControl_StepModelType.STEPControl_AsIs, true, progress) === done && writer.Write('/final_out.step') === done;
-    } finally { if (!validated) shape.delete(); }
+      if(unify){
+        // No aflojar las tolerancias para forzar una unión. Solo se usa
+        // en el candidato con poligonales agrupadas y contorno reparado.
+        merger=new oc.ShapeUpgrade_UnifySameDomain(shape,true,true,true);
+        merger.SetLinearTolerance(1e-7);
+        merger.SetAngularTolerance(1e-10);
+        merger.Build();
+        merged=merger.Shape();
+      }
+      ok = writer.Transfer(merged??shape, oc.STEPControl_StepModelType.STEPControl_AsIs, true, progress) === done && writer.Write('/final_out.step') === done;
+    } finally {
+      merged?.delete();
+      merger?.delete();
+      if (!validated) shape.delete();
+    }
     if (!ok) return null;
     // El STEP reescrito debe volver a leerse como sólido válido; si no, se conserva el original.
     const back = new oc.STEPControl_Reader();
     try {
       if (back.ReadFile('/final_out.step') !== done || !back.TransferRoots(progress)) return null;
       const s2 = back.OneShape(), check = new oc.BRepCheck_Analyzer(s2, true, false, false), valid = check.IsValid();
-      try { if(valid && report) report.audit=auditShape(oc,s2); }
+      try {
+        if(valid && report){
+          report.audit=auditShape(oc,s2);
+          if(fine&&report.audit.ok){
+            try{report.fineAudit=remesh(oc,s2,.035,.15)}catch{ /* Se relee en el llamador. */ }
+          }
+        }
+      }
       finally {check.delete(); s2.delete();}
       if (!valid) return null;
     } finally { back.delete(); }

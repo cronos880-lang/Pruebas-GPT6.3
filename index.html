@@ -106,11 +106,12 @@
 (function () {
   let currentFile = null;
   let importId = 0;
-  let compiledKernel, idleWorker=null, idleTimer, uses=0;
+  let compiledKernel, idleWorker=null, idleTimer, uses=0, pendingPreview=false;
   function discardIdle(){
     clearTimeout(idleTimer);
     idleWorker?.terminate();
     idleWorker=null;
+    pendingPreview=false;
     uses=0;
   }
   window.addEventListener('pagehide',discardIdle);
@@ -119,16 +120,22 @@
     if(!compiledKernel)compiledKernel=import('./static/wasm.js').then(m=>m.loadWasm()).catch(()=>{compiledKernel=null;return null});
     return compiledKernel;
   }
-  function prepareWorker(triangles){
+  function prepareWorker(triangles,buffer){
+    if(pendingPreview)discardIdle();
     const compiled=preloadKernel();
-    if(experimental||triangles>400000||idleWorker||activeOp)return;
+    if(experimental||triangles>400000||activeOp)return;
     try{
-      const worker=new Worker(new URL('./static/convert-worker.js',location.href),{type:'module'});
+      clearTimeout(idleTimer);
+      const worker=idleWorker||new Worker(new URL('./static/convert-worker.js',location.href),{type:'module'});
       idleWorker=worker;
       worker.onerror=()=>{if(idleWorker===worker)discardIdle()};
       idleTimer=setTimeout(discardIdle,60000);
-      // Empezar por los módulos, sin copiar el STL ni iniciar la conversión.
-      worker.postMessage({prepare:true,triangles});
+      // Los datos del visor ya están en la GPU. Transferir el búfer
+      // únicamente para reconocer modelos pequeños en segundo plano.
+      pendingPreview=triangles>=32&&triangles<=20000&&buffer.byteLength<=8*1024*1024;
+      if(pendingPreview)
+        worker.postMessage({prepare:true,triangles,stl:buffer},[buffer]);
+      else worker.postMessage({prepare:true,triangles});
       compiled.then(wasm=>{
         if(wasm&&idleWorker===worker&&!uses){
           try{worker.postMessage({prepare:true,wasm})}catch{discardIdle()}
@@ -351,7 +358,7 @@
       const glError=gl.getError();if(glError!==gl.NO_ERROR){gl.deleteBuffer(buffer);throw Error('No hay suficiente memoria gráfica para este modelo.');}
       if(meshBuffer)gl.deleteBuffer(meshBuffer);
       meshBuffer=buffer;meshVertexCount=result.triangles*3;modelBounds=result.size;
-      currentFile=file;resetStep();prepareWorker(result.triangles);
+      currentFile=file;resetStep();prepareWorker(result.triangles,buf);
       fileName.textContent=file.name;
       const fmt=n=>Number(n.toFixed(3)).toLocaleString('es-ES',{maximumFractionDigits:3});
       details.textContent=result.triangles.toLocaleString('es-ES')+' triángulos · '+result.format+' · '+result.size.map(fmt).join(' × ')+' unidades';
@@ -399,6 +406,7 @@
         clearTimeout(idleTimer);
         op.worker=idleWorker||new Worker(new URL('./static/convert-worker.js',location.href),{type:'module'});
         idleWorker=null;
+        pendingPreview=false;
         op.worker.onmessage=({data})=>{
           if(data.status){op.phase=data.status.replace(/…$/,'');if(Number.isFinite(data.percent))op.percent=data.percent;}
           if(data.error)reject(Error(data.error));
@@ -410,7 +418,7 @@
       if(op.cancelled || chosenFile!==currentFile)return;
       // Reutilizar sólo tras una respuesta completa. Un fallo o cancelación
       // siempre destruye el proceso y sus datos.
-      if(data.reusable && ++uses<10){
+      if(data.reusable && ++uses<16){
         idleWorker=op.worker;
         op.worker=null;
         idleWorker.onmessage=null;
@@ -431,7 +439,7 @@
       }
     }finally{
       if(op.timer)clearInterval(op.timer);
-      if(op.worker)op.worker.terminate();
+      if(op.worker){op.worker.terminate();uses=0}
       if(activeOp===op)activeOp=null;
       profileSelect.disabled=false;
       convertBtn.disabled=!currentFile || cancelInProgress || cancellationError;

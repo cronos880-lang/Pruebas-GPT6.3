@@ -37,6 +37,13 @@ export function auditShape(oc,shape,linear=.08,angular=.35){
       ok:!!(volume>0&&area>0&&Number.isFinite(volume+area)&&solids&&faces&&mesh.IsDone()&&!missing.length)};
   }finally{pool.close()}
 }
+// Volver a mallar el sólido reabierto sin reutilizar las triangulaciones
+// de la prueba anterior. Si el núcleo no permite limpiarlo, releer el STEP.
+export function remesh(oc,shape,linear,angular){
+  oc.BRepTools.Clean(shape,true);
+  return auditShape(oc,shape,linear,angular);
+}
+
 export function auditText(oc,text,linear,angular){
   const pool=scope(),file='/g8-audit.step';
   try{

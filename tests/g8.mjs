@@ -22,12 +22,13 @@ const faces=[face(S,1,2,-3,-4),face(plane([0,0,-1]),-1,-6,5,7),
 const step=writeStep({vertices,edges,faces,shells:[{faces:[0,1,2,3,4],parent:-1}]});
 assert.match(step,/RATIONAL_B_SPLINE_SURFACE/);
 const report={};
-const final=reexport(oc,step,null,report);
+const final=reexport(oc,step,null,report,{fine:true});
 assert.ok(final && report.audit?.ok);
 assert.equal(report.audit.faces,5);
 assert.equal(report.audit.triangularPlanes,0);
 const fine=auditText(oc,final,.035,.15);
 assert.ok(fine.ok && fine.faces===5);
+assert.deepEqual(report.fineAudit,fine);
 console.log('Sector toroidal reabierto',report.audit,fine);
 
 const point=(u,v)=>[(10+2*Math.cos(v))*Math.cos(u),(10+2*Math.cos(v))*Math.sin(u),2*Math.sin(v)];
@@ -273,6 +274,25 @@ let prism;
     await send({wasm,positions:prism});
     assert.ok(messages.at(-1).result,messages.at(-1).error);
     assert.equal(calls,1);
+    // Mismo tamaño y distinto contenido. Un cambio de fichero no debe
+    // reutilizar la geometría anterior aunque la lectura siga pendiente.
+    function binary(height){
+      const triangles=prism.length/9,buf=new ArrayBuffer(84+50*triangles),v=new DataView(buf);
+      v.setUint32(80,triangles,true);
+      for(let i=0;i<triangles;i++)for(let j=0;j<9;j++)
+        v.setFloat32(96+i*50+j*4,prism[i*9+j]*(j%3===2?height/8:1),true);
+      return buf;
+    }
+    const a=binary(8),b=binary(4),triangles=prism.length/9;
+    await send({prepare:true,triangles,stl:a});
+    await send({wasm,stl:b});
+    assert.equal(messages.at(-1).recognized,false);
+    assert.ok(Math.abs(messages.at(-1).report.audit.volume-44000)<.01);
+    await send({prepare:true,triangles,stl:b});
+    await send({prepare:true,triangles,stl:a});
+    await send({wasm,stl:a.slice(0)});
+    assert.equal(messages.at(-1).recognized,true);
+    assert.ok(Math.abs(messages.at(-1).report.audit.volume-88000)<.01);
   }finally{
     WebAssembly.instantiate=instantiate;
     delete globalThis.self;
