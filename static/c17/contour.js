@@ -129,5 +129,11 @@ export function rebuildContours(source,onlyCollapsed=false){
   }
   for(const [i,e] of b.edges.entries())e.curve=simplify(b,i,narrow.has(i)?.015:.025,triangles.has(i));
   b.recovery={removed,corners:corners(b),rims:shareRims(b)};
+  // Tras retirar una cara colapsada, restringir la reparación a tramos
+  // cortos. Las cuerdas largas deforman el mallado de superficies curvas.
+  if(removed)for(const [i,e] of source.edges.entries()){
+    if(e.curve.type==='bspline'&&norm(sub(b.vertices[e.v0],b.vertices[e.v1]))>16)
+      b.edges[i].curve=e.curve;
+  }
   return b;
 }

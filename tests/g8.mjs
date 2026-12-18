@@ -151,6 +151,15 @@ assert.deepEqual(doubled,snapshot);
 assert.equal(fixed.recovery.removed,1);
 assert.deepEqual(fixed.shells[0].faces,[1,2]);
 assert.deepEqual(fixed.faces[2].loops[0][0],{edge:0,forward:true});
+// Una reparación local no debe poligonizar curvas largas de otras caras.
+const remote=structuredClone(snapshot);
+remote.vertices.push([20,0,0],[20,5,0]);
+remote.edges.push({v0:0,v1:4,curve:{type:'bspline',degree:3,
+  ctrl:[o,[5,3,0],[15,3,0],[20,0,0]],knots:[0,1],mults:[4,4]}},
+  line(4,5,y),line(5,2,x));
+remote.faces.push(face(plane(z),7,8,9,-3));
+remote.shells[0].faces.push(3);
+assert.deepEqual(rebuildContours(remote,true).edges[6].curve,remote.edges[6].curve);
 doubled.edges[1].curve.ctrl[1]=[.66,.01,0];
 assert.equal(rebuildContours(doubled,true),null);
 
