@@ -145,7 +145,11 @@ export function writeStep(brep, name = 'pieza', uncertainty = 1e-6, options = {}
       }
       case 'torus': {
         const x = seamDir(S.c, S.a, f);
-        if (!options.analyticTori && f.loops.length===1 && S.r<.98*S.R) {
+        // En un toro partido, una costura alternativa solo cambia el
+        // recorte si dejamos de regenerar el mismo parche racional.
+        const pairedRetry=f.seamAway && brep.faces.some(g=>
+          g!==f && g.S===S && g.loops.length);
+        if (!options.analyticTori && !pairedRetry && f.loops.length===1 && S.r<.98*S.R) {
           const points=f.loops[0].flatMap(ref=>edgeSamples(brep.edges[ref.edge]));
           const patch=localTorus(S,x,points);
           if(patch){

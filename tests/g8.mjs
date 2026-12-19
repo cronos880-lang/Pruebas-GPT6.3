@@ -374,3 +374,30 @@ import {chainEdges} from '../static/c17/chains.js';
   assert.deepEqual(ctrl.filter((_,i)=>!(i%3)),path.slice(0,5));
   assert.equal(chainEdges(pair),0);
 }
+
+// Un perfil subdividido debe conservar todos los polos y el contorno
+// exterior. Ni un pliegue pronunciado ni una arista curva se eliminan.
+import {joinStrips} from '../static/c17/strips.js';
+{
+  const vertices=[[0,0,0],[1,0,0],[2,0,.03],[0,1,0],[1,1,.01],[2,1,.04]];
+  const edges=[[0,1],[1,4],[4,3],[3,0],[1,2],[2,5],[5,4]].map(([v0,v1])=>
+    ({v0,v1,curve:{type:'line'}}));
+  function input(){
+    const surface=ids=>({type:'bspline',degree:1,nu:2,nv:2,ctrl:ids.flatMap(k=>vertices[k])});
+    const faces=[face(surface([0,3,1,4]),1,2,3,4),face(surface([1,4,2,5]),5,6,7,-2)];
+    return {faces,vertices,edges,shells:[{faces:[0,1]}]};
+  }
+  const raw=input(),prior=structuredClone(raw),joined=joinStrips(raw);
+  assert.deepEqual(raw,prior);
+  assert.equal(joined.strips,1);
+  assert.equal(joined.shells[0].faces.length,1);
+  const surface=joined.faces.find(f=>f.loops.length);
+  assert.deepEqual(surface.loops[0].map(x=>x.edge).sort(),[0,2,3,4,5,6]);
+  assert.equal(surface.S.nu,3);
+  assert.deepEqual(surface.S.ctrl,[0,3,1,4,2,5].flatMap(k=>vertices[k]));
+  edges[2].curve.type='circle';
+  assert.equal(joinStrips(input()),null);
+  edges[2].curve.type='line';
+  vertices[2][2]=vertices[5][2]=1;
+  assert.equal(joinStrips(input()),null);
+}

@@ -9,10 +9,10 @@ try {
         if ($server.HasExited) { throw 'El iniciador se cerró antes de tiempo.' }
         try {
             $resp = Invoke-WebRequest -UseBasicParsing -Uri 'http://localhost:8765/' -TimeoutSec 2
-            if ($resp.Content -match 'G8[.]1 calidad') { break }
+            if ($resp.Content -match 'G8[.]2 calidad') { break }
         } catch { continue }
     }
-    if ($resp.Content -notmatch 'G8[.]1 calidad') { throw 'No se pudo leer la aplicación local.' }
+    if ($resp.Content -notmatch 'G8[.]2 calidad') { throw 'No se pudo leer la aplicación local.' }
     $manifest = Get-Content -Raw -LiteralPath (Join-Path $dir 'VERSION.json') | ConvertFrom-Json
     foreach ($prop in $manifest.archivos.PSObject.Properties) {
         $path = $prop.Name.Substring(4)

@@ -1,3 +1,4 @@
+import {joinStrips} from './strips.js';
 import {chainEdges} from './chains.js';
 import {rebuildContours} from './contour.js';
 import {repairTrims} from './trim.js';
@@ -467,9 +468,10 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
   // no es válida, conservar el STEP original ya validado sin repetir el fallo.
   // La unión de facetas es opcional. Probar los bytes finales antes de
   // sustituir el resultado anterior, evitando cambiar el estado compartido.
-  function revised(brep,kernel,unify=false){
+  function revised(brep,kernel,unify=false,fine=false){
     const report={...last.report};
-    const step=reexport(kernel,writeStep(brep,name),null,report,{unify});
+    const step=reexport(kernel,writeStep(brep,name),null,report,{unify,fine});
+    if(fine&&(!report.fineAudit?.ok||report.fineAudit.solids!==report.audit?.solids))return null;
     const expected=brep.shells.filter(s=>s.faces.length&&!(s.parent>=0)).length;
     if(!step||!report.audit?.ok||report.audit.solids!==expected)return null;
     const {types,volume,area,faces}=report.audit;
@@ -500,6 +502,26 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
   }
   const combined=!last.report.freeform && last.report.types.plane>=16 &&
     last.report.faces<10000 && joinTriangles(last.brep);
+  // Reducir las divisiones internas sin mover vértices. El resultado previo
+  // queda disponible si la relectura o cualquiera de los mallados falla.
+  async function compact(source,unify=false){
+    if(!factory)return null;
+    try{
+      const strip=joinStrips(source);
+      if(!strip && !source.arcs)return null;
+      const base=strip||source;
+      const copy={...base,edges:base.edges.slice(),
+        faces:base.faces.map(f=>({...f,loops:f.loops.map(l=>l.slice())}))};
+      const saved=unify?0:chainEdges(copy,{extended:true});
+      if(!saved&&!strip)return null;
+      const candidate=revised(copy,await factory(),unify,true);
+      if(!candidate)return null;
+      const {report}=candidate;
+      report.strips=strip?.strips||0;
+      report.groupedEdges=saved;
+      return candidate;
+    }catch(error){trace?.({compactError:String(error)});return null}
+  }
   let attempted=false;
   async function recover(onlyCollapsed=false){
     if(attempted||last.report.freeform||!last.report.curves.bspline)return null;
@@ -516,7 +538,7 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
             faces:candidate.faces.map(f=>({...f,loops:f.loops.map(l=>l.slice())}))};
           const saved=chainEdges(grouped);
           if(saved){
-            result=revised(grouped,await factory(),true);
+            result=await compact(grouped,true)||revised(grouped,await factory(),true);
             if(result)result.report.unified=true;
             else result=revised(grouped,await factory());
             if(result)result.report.groupedEdges=saved;
@@ -537,7 +559,7 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
   }
   if(combined){
     try{
-      const result=revised(combined,factory?await factory():oc);
+      const result=await compact(combined)||revised(combined,factory?await factory():oc);
       if(result)return result;
     }catch(error){trace?.({joinError:String(error)})}
   }
@@ -559,7 +581,7 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
       if(missing&&last.report.types.torus){
         const trimmed=repairTrims(last.brep);
         if(trimmed?.arcs){
-          const result=revised(trimmed,factory?await factory():oc);
+          const result=await compact(trimmed)||revised(trimmed,factory?await factory():oc);
           if(result)return repaired(result,trimmed);
         }
       }else if(missing){
@@ -593,7 +615,7 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
     try{
       const trimmed=repairTrims(combined||last.brep);
       if(trimmed){
-        const result=revised(trimmed,factory?await factory():oc);
+        const result=await compact(trimmed)||revised(trimmed,factory?await factory():oc);
         if(result)return repaired(result,trimmed);
       }
     }catch(error){trace?.({trimError:String(error)})}

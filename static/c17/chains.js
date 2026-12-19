@@ -2,7 +2,7 @@ import {add,sub,mul,unit,dot,norm} from './fit.js';
 
 // Sustituir solo poligonales compartidas. Cada tramo sigue siendo recto.
 // La multiplicidad tres mantiene la esquina en cada nudo interior.
-export function chainEdges({faces,edges,vertices}){
+export function chainEdges({faces,edges,vertices},{extended=false}={}){
   const uses=edges.map(()=>[]),incident=vertices.map(()=>new Set());
   for(const face of faces)for(const loop of face.loops)for(const {edge} of loop){
     uses[edge].push({face,loop});
@@ -10,7 +10,7 @@ export function chainEdges({faces,edges,vertices}){
     incident[v0].add(edge);
     incident[v1].add(edge);
   }
-  const eligible=f=>f.S.type==="cone"||f.S.type==="cylinder";
+  const eligible=f=>extended||f.S.type==="cone"||f.S.type==="cylinder";
   const start=r=>edges[r.edge][r.forward?'v0':'v1'];
   const end=r=>edges[r.edge][r.forward?'v1':'v0'];
   let saved=0;
@@ -38,7 +38,7 @@ export function chainEdges({faces,edges,vertices}){
         j--;
       }
       const n=ids.length-1;
-      if(n<4||n+2>Math.min(loop.length,other.length)||ids.at(-1)===ids[0])continue;
+      if(n<(extended?3:4)||n+2>Math.min(loop.length,other.length)||ids.at(-1)===ids[0])continue;
       const ctrl=[vertices[ids[0]]],mults=[4],knots=[0];
       for(let k=0;k<n;k++){
         const a=vertices[ids[k]],b=vertices[ids[k+1]],d=sub(b,a),len=norm(d);
