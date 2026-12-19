@@ -120,7 +120,7 @@ function prepare(positions, scale, onStatus, tolFactor = 1, allowRings = true, i
     for (const r of toBspline(mesh, seg, odd)) odd.delete(r);
     if (odd.size) demote(mesh, seg, odd);
   }
-  if(allowRings)recoverChamfers(mesh,seg);
+  recoverChamfers(mesh,seg);
   const skin=allowRings ? recoverSkin(mesh,seg) : 0;
   const rings = allowRings ? recoverRings(mesh,seg) : 0;
   return { mesh, comp, seg, rings, skin };
@@ -219,7 +219,10 @@ export async function convertValidated(positions, engine, options = {}) {
     first = await attempt(positions, engine, {...options,allowRings:false,refineFirst:!options.tolFactor}, 1e-9, 3);
   }
   if (first.rings || first.skin) {
-    if ((!first.report.demoted || (first.skin && !first.rings && !first.report.freeform && !first.check.bad.size)) && first.report.reexported && first.check.valid) {
+    // Una corona poligonal puede ser intencionada. Si redondearla cambia
+    // el volumen medido más del 0,5 %, repetir sin la reconstrucción.
+    const closeRing=!first.rings || Math.abs(first.report.audit?.volume/first.mesh.volume-1)<=.005;
+    if (closeRing && (!first.report.demoted || (first.skin && !first.rings && !first.report.freeform && !first.check.bad.size)) && first.report.reexported && first.check.valid) {
       first.report.rings = first.rings;
       first.report.skinTriangles = first.skin;
       return first;
@@ -474,6 +477,26 @@ async function attempt(positions, engine, { scale = 1, name = 'pieza', onStatus 
     Object.assign(report,{types,faces,checkedVolume:volume,reexported:true,joined:brep.joined||0});
     if(factory&&kernel!==oc)onVerifiedExport?.(kernel,report);
     return {...last,...state,step,brep,report};
+  }
+  // Mantener los redondeos como superficies CAD analíticas si el recorte
+  // periódico es estable. Conservar el parche limitado en la ruta de rescate.
+  const r=last.report;
+  if(factory && r.types.torus && !r.types.bspline &&
+     !r.freeform && !r.demoted && !rounds && !hasRings){
+    try{
+      const text=writeStep(last.brep,name,Math.max(1e-6,Math.min(r.edgeDeviation,1e-2)),{analyticTori:true});
+      const report={...r},kernel=await factory();
+      const step=reexport(kernel,text,null,report,{fine:true});
+      const solids=last.brep.shells.filter(s=>s.faces.length&&!(s.parent>=0)).length;
+      const matches=a=>a?.ok && a.solids===solids && a.faces===r.faces &&
+        a.types.torus===r.types.torus && Math.abs(a.volume/last.check.volume-1)<.0001 &&
+        Math.abs(a.area/last.check.area-1)<.0001;
+      if(step && matches(report.audit) && matches(report.fineAudit)){
+        Object.assign(report,{analyticTori:true,reexported:true,checkedVolume:report.audit.volume});
+        onVerifiedExport?.(kernel,report);
+        return {...last,...state,step,report};
+      }
+    }catch(error){trace?.({analyticError:String(error)})}
   }
   const combined=!last.report.freeform && last.report.types.plane>=16 &&
     last.report.faces<10000 && joinTriangles(last.brep);

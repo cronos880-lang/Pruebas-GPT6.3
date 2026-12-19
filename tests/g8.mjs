@@ -21,6 +21,14 @@ const faces=[face(S,1,2,-3,-4),face(plane([0,0,-1]),-1,-6,5,7),
   {...face({type:'cylinder',p:o,a:z,r:10},-5,8,3,-9),sign:-1}];
 const step=writeStep({vertices,edges,faces,shells:[{faces:[0,1,2,3,4],parent:-1}]});
 assert.match(step,/RATIONAL_B_SPLINE_SURFACE/);
+const analytic=writeStep({vertices,edges,faces,shells:[{faces:[0,1,2,3,4],parent:-1}]},
+  'sector',1e-6,{analyticTori:true});
+assert.match(analytic,/TOROIDAL_SURFACE/);
+assert.doesNotMatch(analytic,/RATIONAL_B_SPLINE_SURFACE/);
+const checkAnalytic={};
+assert.ok(reexport(oc,analytic,null,checkAnalytic,{fine:true}));
+assert.equal(checkAnalytic.audit.types.torus,1);
+assert.ok(checkAnalytic.audit.ok && checkAnalytic.fineAudit.ok);
 const report={};
 const final=reexport(oc,step,null,report,{fine:true});
 assert.ok(final && report.audit?.ok);
@@ -77,9 +85,9 @@ assert.equal(pair.joined,1);
 assert.equal(pair.shells[0].faces.length,1);
 assert.equal(pair.faces.find(f=>f.loops.length).loops[0].length,4);
 assert.equal(joinTriangles({...square,vertices:[o,x,[1,1,0],[0,1,1]]}),null);
-function bevel(radius){
+function bevel(radius,extra=[]){
   const v=[],t=[];
-  for(const [h,r] of [[0,10],[3,radius],[4,9]]){
+  for(const [h,r] of [[0,10],[3,radius],...extra,[4,9]]){
     for(let i=0;i<32;i++){
       const a=i*Math.PI/16;
       v.push(r*Math.cos(a),r*Math.sin(a),h);
@@ -95,6 +103,8 @@ function bevel(radius){
 }
 assert.deepEqual(bevel(10),['cylinder','cone']);
 assert.deepEqual(bevel(10.5),['torus']);
+assert.deepEqual(bevel(10,[[3.25,9.75],[3.5,9.5],[3.75,9.25]]),['cylinder','cone']);
+assert.deepEqual(bevel(10,[[3.25,9.75],[3.5,9.56],[3.75,9.25]]),['torus']);
 
 import {recoverDraft} from '../static/c17/draft.js';
 function taperedWall(offset){
